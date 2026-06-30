@@ -1,0 +1,35 @@
+{
+  "name": "resolve-bins",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "DaVinci Resolve Template Manager - Media Pool Bin Creator",
+  "main": "dist/main/main/main.js",
+  "scripts": {
+    "setup": "./setup-electron.sh",
+    "dev": "concurrently --kill-others \"npx vite\" \"sleep 3 && NODE_ENV=development npx electron .\"",
+    "dev:manual": "echo 'Run: npx vite (terminal 1) && npx electron . (terminal 2)'",
+    "build": "tsc -p tsconfig.main.json && cp src/main/preload.cjs dist/main/main/preload.cjs && vite build && electron-builder",
+    "build:mac": "tsc -p tsconfig.main.json && cp src/main/preload.cjs dist/main/main/preload.cjs && vite build && electron-builder --mac",
+    "build:win": "tsc -p tsconfig.main.json && cp src/main/preload.cjs dist/main/main/preload.cjs && vite build && electron-builder --win",
+    "vite:dev": "vite",
+    "vite:build": "vite build",
+    "compile:main": "tsc -p tsconfig.main.json && cp src/main/preload.cjs dist/main/main/preload.cjs",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "debug": "^4.4.3",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.5.1",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "vitest": "^4.1.7",
+    "vue": "^3.5.13",
+    "wait-on": "^8.0.3"
+  }
+}

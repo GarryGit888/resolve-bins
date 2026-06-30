@@ -1,0 +1,321 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --app-black: 10 10 10;
+    --app-dark: 18 18 18;
+    --app-gray: 26 26 26;
+    --app-surface: 22 22 22;
+    --app-surface-soft: 18 18 18;
+    --app-border: 42 42 42;
+    --app-text: 224 224 224;
+    --app-muted: 102 102 102;
+    --app-orange: 255 159 67;
+    --app-orange-dark: 232 135 42;
+    --app-success: 46 213 115;
+    --app-error: 255 71 87;
+    --app-shadow: 0 0 0;
+    --app-shadow-strong: 0 0 0;
+    --app-hover-veil: 255 255 255;
+    color-scheme: dark;
+  }
+
+  [data-theme='light'] {
+    --app-black: 255 255 255;
+    --app-dark: 255 255 255;
+    --app-gray: 245 247 250;
+    --app-surface: 255 255 255;
+    --app-surface-soft: 255 255 255;
+    --app-border: 226 230 236;
+    --app-text: 24 28 34;
+    --app-muted: 116 124 136;
+    --app-orange: 230 127 37;
+    --app-orange-dark: 204 108 25;
+    --app-success: 38 186 97;
+    --app-error: 224 74 74;
+    --app-shadow: 24 32 44;
+    --app-shadow-strong: 18 26 38;
+    --app-hover-veil: 255 255 255;
+    color-scheme: light;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--app-border));
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--app-muted) / 0.7);
+  }
+
+  html,
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+    background: rgb(var(--app-black));
+    color: rgb(var(--app-text));
+    color-scheme: inherit;
+  }
+
+  input,
+  select,
+  textarea {
+    outline: none;
+    color-scheme: inherit;
+    -webkit-appearance: none;
+    appearance: none;
+    box-shadow: none;
+  }
+
+  select {
+    background-image:
+      linear-gradient(45deg, transparent 50%, rgb(var(--app-muted)) 50%),
+      linear-gradient(135deg, rgb(var(--app-muted)) 50%, transparent 50%);
+    background-position:
+      calc(100% - 16px) calc(50% - 3px),
+      calc(100% - 11px) calc(50% - 3px);
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    padding-right: 2rem;
+  }
+
+  select option {
+    background: rgb(var(--app-dark));
+    color: rgb(var(--app-text));
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:hover,
+  select:-webkit-autofill:focus {
+    -webkit-text-fill-color: rgb(var(--app-text));
+    -webkit-box-shadow: 0 0 0 1000px rgb(var(--app-dark)) inset;
+    transition: background-color 9999s ease-out 0s;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--app-muted) / 0.75);
+  }
+}
+
+@layer components {
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .settings-pressable {
+    position: relative;
+    overflow: hidden;
+    transform: translateZ(0);
+    will-change: transform, box-shadow;
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms ease,
+      background-color 220ms ease,
+      border-color 220ms ease,
+      color 220ms ease,
+      opacity 220ms ease;
+  }
+
+  .settings-pressable::after {
+    content: '';
+    position: absolute;
+    inset: -45%;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.72);
+    background: radial-gradient(circle, rgba(255, 156, 32, 0.24) 0%, rgba(255, 156, 32, 0.08) 38%, transparent 72%);
+    transition: opacity 220ms ease, transform 260ms ease;
+  }
+
+  .settings-pressable:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px -18px rgba(var(--app-orange), 0.42);
+  }
+
+  .settings-pressable:hover:not(:disabled)::after {
+    opacity: 0.58;
+    transform: scale(1);
+  }
+
+  .settings-pressable:active:not(:disabled) {
+    transform: scale(0.96);
+    box-shadow: 0 0 0 1px rgba(var(--app-orange), 0.22) inset;
+  }
+
+  .settings-pressable:active:not(:disabled)::after {
+    opacity: 0.82;
+    transform: scale(1.08);
+  }
+
+  .settings-pressable:disabled {
+    box-shadow: none;
+  }
+
+  .settings-tab-button {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .settings-tab-button .settings-tab-label {
+    position: relative;
+    z-index: 1;
+    transition: transform 180ms ease, letter-spacing 180ms ease;
+  }
+
+  .settings-tab-button.is-current {
+    color: rgb(var(--app-orange));
+    background: linear-gradient(180deg, rgba(var(--app-orange), 0.14), rgba(var(--app-orange), 0.03));
+    box-shadow: inset 0 -2px 0 rgba(var(--app-orange), 0.92);
+  }
+
+  .settings-tab-button.is-current .settings-tab-label {
+    transform: translateY(-1px);
+    letter-spacing: 0.03em;
+  }
+
+  .settings-check {
+    transition:
+      transform 160ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease,
+      border-color 180ms ease;
+  }
+
+  .settings-check:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 3px rgba(var(--app-orange), 0.12);
+  }
+
+  .settings-check:active {
+    transform: scale(0.92);
+  }
+
+  .settings-check:checked {
+    box-shadow: 0 0 0 3px rgba(var(--app-orange), 0.15);
+  }
+
+  .settings-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 34px;
+    height: 20px;
+    padding: 2px;
+    border-radius: 9999px;
+    border: 1px solid rgb(var(--app-border) / 0.95);
+    background: rgb(var(--app-gray) / 0.7);
+    box-shadow:
+      inset 0 1px 1px rgb(var(--app-hover-veil) / 0.05),
+      0 1px 2px rgb(var(--app-shadow) / 0.08);
+  }
+
+  .settings-switch.is-on {
+    border-color: rgba(var(--app-orange), 0.4);
+    background: linear-gradient(90deg, rgba(var(--app-orange), 0.38), rgba(var(--app-orange), 0.2));
+    box-shadow:
+      0 8px 18px -16px rgba(var(--app-orange), 0.75),
+      inset 0 0 0 1px rgba(var(--app-orange), 0.18);
+  }
+
+  .settings-switch-thumb {
+    position: relative;
+    z-index: 1;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: rgb(var(--app-dark) / 0.96);
+    box-shadow:
+      0 3px 7px rgb(var(--app-shadow) / 0.24),
+      0 0 0 1px rgb(var(--app-hover-veil) / 0.08) inset;
+    transform: translateX(0);
+    transition:
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 220ms ease,
+      box-shadow 220ms ease;
+  }
+
+  .settings-switch.is-on .settings-switch-thumb {
+    transform: translateX(14px);
+    background: rgb(var(--app-dark) / 0.98);
+    box-shadow:
+      0 4px 9px rgb(var(--app-shadow) / 0.26),
+      0 0 0 1px rgba(var(--app-orange), 0.2) inset;
+  }
+
+  .app-input {
+    background: rgb(var(--app-surface));
+    border-color: rgb(var(--app-border));
+    box-shadow:
+      inset 0 1px 0 rgb(var(--app-hover-veil) / 0.04),
+      0 1px 2px rgb(var(--app-shadow) / 0.08);
+  }
+
+  .app-panel {
+    background: rgb(var(--app-surface-soft));
+    box-shadow: 0 12px 28px -22px rgb(var(--app-shadow-strong) / 0.16);
+  }
+
+  .app-flyout {
+    background: rgb(var(--app-dark) / 0.96);
+    box-shadow:
+      0 22px 48px -28px rgb(var(--app-shadow-strong) / 0.18),
+      0 10px 20px -18px rgb(var(--app-shadow) / 0.12);
+  }
+
+  .settings-banner-enter-active,
+  .settings-banner-leave-active,
+  .settings-panel-slide-enter-active,
+  .settings-panel-slide-leave-active,
+  .settings-fade-quick-enter-active,
+  .settings-fade-quick-leave-active {
+    transition:
+      opacity 180ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .settings-banner-enter-from,
+  .settings-banner-leave-to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+
+  .settings-panel-slide-enter-from,
+  .settings-panel-slide-leave-to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  .settings-fade-quick-enter-from,
+  .settings-fade-quick-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}

@@ -1,0 +1,449 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { useI18n } from '../i18n'
+import type { BinNode, TemplatesData } from '@shared/types'
+
+const { t } = useI18n()
+
+const props = defineProps<{
+  templates: TemplatesData
+  selected: string | null
+}>()
+
+const emit = defineEmits<{
+  select: [name: string]
+  create: [name: string]
+  delete: [name: string]
+  rename: [oldName: string, newName: string]
+  createFromPreset: [name: string, bins: BinNode[]]
+  importFolder: [folders: { name: string; bins: BinNode[] }[]]
+}>()
+
+const isCreating = ref(false)
+const newTemplateName = ref('')
+const editingName = ref<string | null>(null)
+const editValue = ref('')
+const showPresets = ref(false)
+const isDragOver = ref(false)
+const isImporting = ref(false)
+
+const presets = computed(() => [
+  {
+    key: 'youtubeVlog',
+    name: t('templates.presets.youtubeVlog'),
+    icon: '🎬',
+    bins: [
+      { name: '01_Footage', children: [
+        { name: 'A_Cam', children: [] },
+        { name: 'B_Cam', children: [] },
+        { name: 'Audio', children: [] },
+      ]},
+      { name: '02_Assets', children: [
+        { name: 'Titles', children: [] },
+        { name: 'SFX', children: [] },
+        { name: 'BGM', children: [] },
+      ]},
+      { name: '03_Timelines', children: [] },
+      { name: '04_Exports', children: [] },
+    ],
+  },
+  {
+    key: 'shortFilm',
+    name: t('templates.presets.shortFilm'),
+    icon: '🎭',
+    bins: [
+      { name: '01_Pre-Production', children: [
+        { name: 'Script', children: [] },
+        { name: 'Storyboard', children: [] },
+      ]},
+      { name: '02_Production', children: [
+        { name: 'Scene_01', children: [] },
+        { name: 'Scene_02', children: [] },
+        { name: 'Scene_03', children: [] },
+      ]},
+      { name: '03_Post', children: [
+        { name: 'VFX', children: [] },
+        { name: 'Color', children: [] },
+        { name: 'Sound', children: [] },
+      ]},
+      { name: '04_Deliverables', children: [] },
+    ],
+  },
+  {
+    key: 'commercial',
+    name: t('templates.presets.commercial'),
+    icon: '📺',
+    bins: [
+      { name: '01_Client_Assets', children: [
+        { name: 'Brand', children: [] },
+        { name: 'Footage', children: [] },
+      ]},
+      { name: '02_Production', children: [
+        { name: 'Raw', children: [] },
+        { name: 'Selects', children: [] },
+      ]},
+      { name: '03_Post', children: [
+        { name: 'Edit', children: [] },
+        { name: 'Graphics', children: [] },
+        { name: 'Audio', children: [] },
+      ]},
+      { name: '04_Approvals', children: [] },
+      { name: '05_Final', children: [] },
+    ],
+  },
+  {
+    key: 'musicVideo',
+    name: t('templates.presets.musicVideo'),
+    icon: '🎵',
+    bins: [
+      { name: '01_Audio', children: [
+        { name: 'Master', children: [] },
+        { name: 'Stems', children: [] },
+      ]},
+      { name: '02_Performance', children: [
+        { name: 'Wide', children: [] },
+        { name: 'Close_Up', children: [] },
+        { name: 'Detail', children: [] },
+      ]},
+      { name: '03_Narrative', children: [
+        { name: 'Scene_A', children: [] },
+        { name: 'Scene_B', children: [] },
+      ]},
+      { name: '04_Graphics', children: [] },
+      { name: '05_Exports', children: [] },
+    ],
+  },
+])
+
+function startCreate() {
+  showPresets.value = false
+  isCreating.value = true
+  newTemplateName.value = ''
+  setTimeout(() => {
+    const input = document.getElementById('new-template-input') as HTMLInputElement
+    input?.focus()
+  }, 50)
+}
+
+function confirmCreate() {
+  const name = newTemplateName.value.trim()
+  if (name && !props.templates[name]) {
+    emit('create', name)
+  }
+  isCreating.value = false
+  newTemplateName.value = ''
+}
+
+function cancelCreate() {
+  isCreating.value = false
+  newTemplateName.value = ''
+}
+
+function togglePresets() {
+  isCreating.value = false
+  showPresets.value = !showPresets.value
+}
+
+function loadPreset(preset: { name: string; bins: BinNode[] }) {
+  let name = preset.name
+  if (props.templates[name]) {
+    name = name + ' ' + new Date().toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })
+  }
+  emit('createFromPreset', name, JSON.parse(JSON.stringify(preset.bins)))
+  showPresets.value = false
+}
+
+function startRename(name: string) {
+  editingName.value = name
+  editValue.value = name
+  setTimeout(() => {
+    const input = document.getElementById('edit-template-input') as HTMLInputElement
+    input?.focus()
+    input?.select()
+  }, 50)
+}
+
+function confirmRename() {
+  if (editingName.value && editValue.value.trim()) {
+    emit('rename', editingName.value, editValue.value.trim())
+  }
+  editingName.value = null
+  editValue.value = ''
+}
+
+function cancelRename() {
+  editingName.value = null
+  editValue.value = ''
+}
+
+function handleDelete(name: string) {
+  if (confirm(t('templates.deleteConfirm', { name }))) {
+    emit('delete', name)
+  }
+}
+
+function handleDragEnter(e: DragEvent) {
+  e.preventDefault()
+  e.stopPropagation()
+  isDragOver.value = true
+}
+
+function handleDragOver(e: DragEvent) {
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.dataTransfer) {
+    e.dataTransfer.dropEffect = 'copy'
+  }
+}
+
+function handleDragLeave(e: DragEvent) {
+  e.preventDefault()
+  e.stopPropagation()
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const x = e.clientX
+  const y = e.clientY
+  if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+    isDragOver.value = false
+  }
+}
+
+async function handleDrop(e: DragEvent) {
+  e.preventDefault()
+  e.stopPropagation()
+  isDragOver.value = false
+
+  const files = e.dataTransfer?.files
+  if (!files || files.length === 0) return
+
+  const folders: { name: string; bins: BinNode[] }[] = []
+  isImporting.value = true
+
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      try {
+        const filePath = window.electronAPI.fs.getPathForFile(file)
+        if (filePath) {
+          const bins = await window.electronAPI.fs.readFolder(filePath)
+          if (bins.length > 0) {
+            folders.push({ name: file.name, bins })
+          }
+        }
+      } catch (err) {
+        // Not a folder, skip
+      }
+    }
+
+    if (folders.length > 0) {
+      emit('importFolder', folders)
+    }
+  } finally {
+    isImporting.value = false
+  }
+}
+
+const templateNames = () => Object.keys(props.templates)
+</script>
+
+<template>
+  <div
+    class="flex-1 flex flex-col relative min-h-0"
+    @dragenter="handleDragEnter"
+    @dragover="handleDragOver"
+    @dragleave="handleDragLeave"
+    @drop="handleDrop"
+  >
+    <!-- Drag Overlay -->
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="opacity-0"
+      enter-to-class="opacity-100"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
+    >
+      <div
+        v-if="isDragOver"
+        class="absolute inset-0 z-50 bg-app-orange/10 border-2 border-dashed border-app-orange rounded-lg flex flex-col items-center justify-center pointer-events-none"
+      >
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" class="text-app-orange mb-3">
+          <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M12 11v6M9 14l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <p class="text-sm font-medium text-app-orange">{{ t('templates.import.dropHere') }}</p>
+        <p class="text-xs text-app-orange/70 mt-1">{{ t('templates.import.dropHint') }}</p>
+      </div>
+    </Transition>
+
+    <!-- Importing Indicator -->
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="opacity-0"
+      enter-to-class="opacity-100"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
+    >
+      <div
+        v-if="isImporting"
+        class="absolute inset-0 z-50 bg-app-dark/80 backdrop-blur-sm flex flex-col items-center justify-center"
+      >
+        <div class="w-8 h-8 border-2 border-app-orange border-t-transparent rounded-full animate-spin mb-3"></div>
+        <p class="text-sm text-app-text">{{ t('templates.import.importing') }}</p>
+      </div>
+    </Transition>
+
+    <!-- Header -->
+    <div class="px-3 py-3 border-t border-b border-app-border flex items-center justify-between">
+      <span class="text-xs font-semibold text-app-muted uppercase tracking-wider">{{ t('templates.header') }}</span>
+      <div class="flex items-center gap-0.5">
+        <!-- Preset Button -->
+        <button
+          @click="togglePresets"
+          class="no-drag w-7 h-7 flex items-center justify-center rounded-md transition-colors"
+          :class="showPresets ? 'bg-app-orange text-white' : 'hover:bg-app-gray text-app-muted hover:text-app-text'"
+          :title="t('templates.loadPreset')"
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <rect x="1" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+            <rect x="8" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+            <rect x="1" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+            <rect x="8" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+          </svg>
+        </button>
+        <!-- New Template Button -->
+        <button
+          @click="startCreate"
+          class="no-drag w-7 h-7 flex items-center justify-center rounded-md hover:bg-app-gray text-app-muted hover:text-app-orange transition-colors"
+          :title="t('templates.newEmpty')"
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Presets Panel -->
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="opacity-0 -translate-y-2"
+      enter-to-class="opacity-100 translate-y-0"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="opacity-100 translate-y-0"
+      leave-to-class="opacity-0 -translate-y-2"
+    >
+      <div v-if="showPresets" class="border-b border-app-border bg-app-gray/30">
+        <div class="p-2 space-y-0.5">
+          <p class="text-[10px] text-app-muted uppercase tracking-wider px-2 py-1">{{ t('templates.quickStart') }}</p>
+          <button
+            v-for="preset in presets"
+            :key="preset.key"
+            @click="loadPreset(preset)"
+            class="w-full text-left px-3 py-2 text-sm text-app-text hover:bg-app-gray rounded-lg flex items-center gap-3 transition-colors"
+          >
+            <span class="text-base">{{ preset.icon }}</span>
+            <span>{{ preset.name }}</span>
+          </button>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- List -->
+    <div class="flex-1 overflow-y-auto py-1">
+      <!-- New Template Input -->
+      <Transition
+        enter-active-class="transition duration-150 ease-out"
+        enter-from-class="opacity-0"
+        enter-to-class="opacity-100"
+        leave-active-class="transition duration-100 ease-in"
+        leave-from-class="opacity-100"
+        leave-to-class="opacity-0"
+      >
+        <div v-if="isCreating" class="px-3 py-1.5">
+          <input
+            id="new-template-input"
+            v-model="newTemplateName"
+            @keydown.enter="confirmCreate"
+            @keydown.escape="cancelCreate"
+            @blur="confirmCreate"
+            :placeholder="t('templates.placeholder')"
+            class="w-full bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border border-app-border focus:border-app-orange outline-none transition-colors"
+          />
+        </div>
+      </Transition>
+
+      <!-- Template Items -->
+      <div
+        v-for="name in templateNames()"
+        :key="name"
+        @click="emit('select', name)"
+        @dblclick="startRename(name)"
+        class="group relative px-3 py-2 cursor-pointer flex items-center hover:bg-app-gray/50 transition-colors mx-1 rounded-lg"
+        :class="{ 'bg-app-gray/40': selected === name }"
+      >
+        <!-- Selection Indicator -->
+        <div
+          v-if="selected === name"
+          class="absolute left-0 top-1.5 bottom-1.5 w-[3px] bg-app-orange rounded-r-full"
+        ></div>
+
+        <!-- Icon -->
+        <div class="w-5 h-5 flex items-center justify-center mr-2.5 flex-shrink-0">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            :class="selected === name ? 'text-app-orange' : 'text-app-muted'"
+          >
+            <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <!-- Name -->
+        <div class="flex-1 min-w-0">
+          <input
+            v-if="editingName === name"
+            id="edit-template-input"
+            v-model="editValue"
+            @keydown.enter="confirmRename"
+            @keydown.escape="cancelRename"
+            @blur="confirmRename"
+            class="w-full bg-app-gray text-app-text text-sm px-2 py-0.5 rounded border border-app-orange outline-none"
+            @click.stop
+          />
+          <span v-else class="text-sm truncate block" :class="selected === name ? 'text-app-text' : 'text-app-text/80'">
+            {{ name }}
+          </span>
+        </div>
+
+        <!-- Delete Button -->
+        <button
+          v-if="editingName !== name"
+          @click.stop="handleDelete(name)"
+          class="no-drag opacity-0 group-hover:opacity-100 ml-1 w-6 h-6 flex items-center justify-center rounded-md hover:bg-app-error/20 text-app-muted hover:text-app-error transition-all"
+          :title="t('templates.delete')"
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Empty State -->
+      <div v-if="templateNames().length === 0 && !isCreating" class="px-3 py-12 text-center">
+        <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-app-gray/50 flex items-center justify-center">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" class="text-app-muted">
+            <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <p class="text-sm text-app-muted mb-1">{{ t('templates.noTemplates') }}</p>
+        <p class="text-xs text-app-muted/60">{{ t('templates.noTemplatesHint') }}</p>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="px-3 py-2 border-t border-app-border">
+      <p class="text-[10px] text-app-muted/60 text-center">
+        {{ t('templates.count', { count: templateNames().length, s: templateNames().length !== 1 ? 's' : '' }) }}
+      </p>
+    </div>
+  </div>
+</template>
