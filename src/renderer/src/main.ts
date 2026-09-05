@@ -1,10 +1,19 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import './styles/main.css'
-import type { FileOperationResult, ProjectTemplatesData, TemplatesData } from '@shared/types'
+import type {
+  ApplyTimelinePlanRequest,
+  CreateMaterialBinsRequest,
+  FileOperationResult,
+  MaterialTemplatesData,
+  ProjectTemplatesData,
+  ResolveTimelineInfo,
+  TemplatesData,
+} from '@shared/types'
 
 const browserStorageKeys = {
   templates: 'resolve-bins.browser.templates',
+  materialTemplates: 'resolve-bins.browser.material-templates',
   projects: 'resolve-bins.browser.projects',
 }
 
@@ -74,9 +83,35 @@ if (!window.electronAPI) {
         return true
       },
     },
+    materialTemplates: {
+      load: async () => readJson<MaterialTemplatesData>(browserStorageKeys.materialTemplates, {}),
+      save: async (data: MaterialTemplatesData) => {
+        writeJson(browserStorageKeys.materialTemplates, data)
+        return true
+      },
+    },
     resolve: {
       apply: async () => ({ success: false, error: 'Electron bridge unavailable in browser preview' }),
       checkStatus: async () => ({ connected: false, projectName: null, error: null }),
+      createMaterialBins: async (_request: CreateMaterialBinsRequest) => ({
+        success: false,
+        error: 'Electron bridge unavailable in browser preview',
+      }),
+      getCurrentTimelineInfo: async (): Promise<ResolveTimelineInfo> => ({
+        connected: false,
+        projectName: null,
+        timelineName: null,
+        startFrame: null,
+        endFrame: null,
+        frameRate: null,
+        totalFrames: null,
+        durationSeconds: null,
+        error: 'Electron bridge unavailable in browser preview',
+      }),
+      applyMaterialPlanMarkers: async (_request: ApplyTimelinePlanRequest) => ({
+        success: false,
+        error: 'Electron bridge unavailable in browser preview',
+      }),
     },
     fs: {
       readFolder: async () => [],

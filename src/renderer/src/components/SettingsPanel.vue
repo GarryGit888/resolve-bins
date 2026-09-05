@@ -392,9 +392,9 @@ function normalizeParameterType(parameter: ProjectVariable) {
     </div>
 
     <Transition name="settings-panel-slide" mode="out-in">
-      <div :key="activeTab" class="flex-1 min-h-0 overflow-hidden">
+      <div :key="activeTab" class="flex-1 min-h-0 overflow-hidden flex flex-col">
         <template v-if="activeTab === 'parameters'">
-        <div class="px-4 pt-3 pb-2 flex items-center justify-between gap-3">
+        <div class="flex-shrink-0 px-4 pt-3 pb-2 flex items-center justify-between gap-3">
           <div>
             <p class="text-sm text-app-text">{{ t('projects.settings.parameterTitle') }}</p>
             <p class="mt-1 text-[11px] text-app-muted">{{ t('projects.settings.parameterHint') }}</p>
@@ -598,7 +598,7 @@ function normalizeParameterType(parameter: ProjectVariable) {
       </template>
 
       <template v-else>
-        <div class="p-4 overflow-auto h-full">
+        <div class="flex-1 min-h-0 overflow-auto p-4">
           <div class="max-w-3xl space-y-4">
             <div>
               <p class="text-sm text-app-text">{{ t('projects.settings.generalTitle') }}</p>

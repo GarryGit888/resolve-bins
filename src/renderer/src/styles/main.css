@@ -290,6 +290,175 @@
       0 10px 20px -18px rgb(var(--app-shadow) / 0.12);
   }
 
+  .shortcuts-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 2px 5px;
+    border-radius: 5px;
+    border: 1px solid rgb(var(--app-border));
+    background: rgb(var(--app-surface));
+    color: rgb(var(--app-text));
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    line-height: 1.4;
+    box-shadow: inset 0 -1px 0 rgb(var(--app-shadow) / 0.18);
+  }
+
+  /* ---- Spring motion: flyout menus ---- */
+  .menu-spring-enter-active {
+    transition:
+      opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .menu-spring-leave-active {
+    transition:
+      opacity 110ms cubic-bezier(0.4, 0, 1, 1),
+      transform 130ms cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  .menu-spring-enter-from,
+  .menu-spring-leave-to {
+    opacity: 0;
+    transform: scale(0.9) translateY(-4px);
+  }
+
+  @keyframes menu-item-pop {
+    from {
+      opacity: 0;
+      transform: translateX(-4px);
+    }
+  }
+
+  .menu-spring-enter-active > * {
+    animation: menu-item-pop 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .menu-spring-enter-active > *:nth-child(2) { animation-delay: 24ms; }
+  .menu-spring-enter-active > *:nth-child(3) { animation-delay: 40ms; }
+  .menu-spring-enter-active > *:nth-child(4) { animation-delay: 56ms; }
+  .menu-spring-enter-active > *:nth-child(5) { animation-delay: 72ms; }
+  .menu-spring-enter-active > *:nth-child(6) { animation-delay: 88ms; }
+  .menu-spring-enter-active > *:nth-child(7) { animation-delay: 104ms; }
+  .menu-spring-enter-active > *:nth-child(n + 8) { animation-delay: 118ms; }
+
+  /* ---- Spring motion: slide-in panels ---- */
+  .slide-spring-enter-active {
+    transition:
+      opacity 170ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .slide-spring-leave-active {
+    transition:
+      opacity 120ms cubic-bezier(0.4, 0, 1, 1),
+      transform 150ms cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  .slide-spring-enter-from,
+  .slide-spring-leave-to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  /* ---- Spring motion: modal overlays ---- */
+  .overlay-spring-enter-active {
+    transition: opacity 160ms ease-out;
+  }
+
+  .overlay-spring-leave-active {
+    transition: opacity 140ms ease-in;
+  }
+
+  .overlay-spring-enter-from,
+  .overlay-spring-leave-to {
+    opacity: 0;
+  }
+
+  /* Panel pops from small to large with a pronounced spring */
+  .overlay-spring-enter-active > div {
+    transition:
+      opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .overlay-spring-enter-from > div {
+    opacity: 0;
+    transform: scale(0.68) translateY(12px);
+  }
+
+  .overlay-spring-leave-active > div {
+    transition:
+      opacity 130ms ease-in,
+      transform 150ms cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  .overlay-spring-leave-to > div {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+
+  /* Content cascade: let the pop read first, then rows rise in */
+  @keyframes overlay-row-rise {
+    from {
+      opacity: 0;
+      transform: translateY(7px);
+    }
+  }
+
+  .overlay-spring-enter-active section > p {
+    animation: overlay-row-rise 240ms cubic-bezier(0.22, 1, 0.36, 1) 130ms backwards;
+  }
+
+  .overlay-spring-enter-active section > div > div {
+    animation: overlay-row-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards;
+  }
+
+  .overlay-spring-enter-active section > div > div:nth-child(2) { animation-delay: 185ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(3) { animation-delay: 205ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(4) { animation-delay: 225ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(5) { animation-delay: 245ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(6) { animation-delay: 265ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(7) { animation-delay: 285ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(8) { animation-delay: 305ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(9) { animation-delay: 325ms; }
+  .overlay-spring-enter-active section > div > div:nth-child(n + 10) { animation-delay: 340ms; }
+
+  /* ---- Drag ghost pop ---- */
+  @keyframes drag-ghost-pop {
+    from {
+      opacity: 0;
+      transform: rotate(-4deg) scale(0.85);
+    }
+  }
+
+  .drag-ghost {
+    transform: rotate(-2deg);
+    animation: drag-ghost-pop 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .menu-spring-enter-active,
+    .menu-spring-leave-active,
+    .slide-spring-enter-active,
+    .slide-spring-leave-active,
+    .overlay-spring-enter-active,
+    .overlay-spring-leave-active,
+    .overlay-spring-enter-active > div,
+    .overlay-spring-leave-active > div {
+      transition-duration: 1ms;
+    }
+
+    .menu-spring-enter-active > *,
+    .overlay-spring-enter-active section > p,
+    .overlay-spring-enter-active section > div > div,
+    .drag-ghost {
+      animation: none;
+    }
+  }
+
   .settings-banner-enter-active,
   .settings-banner-leave-active,
   .settings-panel-slide-enter-active,

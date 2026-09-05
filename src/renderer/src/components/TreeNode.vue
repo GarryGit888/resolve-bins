@@ -12,6 +12,7 @@ const props = defineProps<{
   path: number[]
   dragState: DragState
   isSelected?: boolean
+  selectedPaths?: Set<string>
   pendingRenamePath?: number[] | null
   isExpanded?: boolean
   expandedPaths?: Set<string>
@@ -169,6 +170,10 @@ function isSamePathArray(a: number[], b: number[]): boolean {
   return a.every((v, i) => v === b[i])
 }
 
+function isChildSelected(path: number[]): boolean {
+  return props.selectedPaths?.has(path.join('-')) ?? false
+}
+
 
 
 watch(() => props.pendingRenamePath, (newPath) => {
@@ -178,6 +183,64 @@ watch(() => props.pendingRenamePath, (newPath) => {
     })
   }
 }, { immediate: true })
+
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+// Height-measured spring animation for expand/collapse (replaces the janky max-height transition)
+function onChildrenBeforeEnter(el: Element) {
+  if (prefersReducedMotion.matches) return
+  const container = el as HTMLElement
+  container.style.height = '0px'
+  container.style.opacity = '0'
+}
+
+function onChildrenEnter(el: Element, done: () => void) {
+  const container = el as HTMLElement
+
+  if (prefersReducedMotion.matches) {
+    container.style.height = ''
+    container.style.opacity = ''
+    done()
+    return
+  }
+
+  const targetHeight = container.scrollHeight
+  const animation = container.animate(
+    [
+      { height: '0px', opacity: '0', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      { height: `${Math.round(targetHeight * 1.03)}px`, opacity: '1', offset: 0.7, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      { height: `${targetHeight}px`, opacity: '1' },
+    ],
+    { duration: 260 },
+  )
+
+  const finish = () => {
+    container.style.height = ''
+    container.style.opacity = ''
+    done()
+  }
+  animation.onfinish = finish
+  animation.oncancel = finish
+}
+
+function onChildrenLeave(el: Element, done: () => void) {
+  const container = el as HTMLElement
+
+  if (prefersReducedMotion.matches) {
+    done()
+    return
+  }
+
+  const animation = container.animate(
+    [
+      { height: `${container.scrollHeight}px`, opacity: '1' },
+      { height: '0px', opacity: '0' },
+    ],
+    { duration: 170, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+  )
+  animation.onfinish = done
+  animation.oncancel = done
+}
 </script>
 
 <template>
@@ -300,12 +363,10 @@ watch(() => props.pendingRenamePath, (newPath) => {
 
     <!-- Children -->
     <Transition
-      enter-active-class="transition-all duration-200 ease-out"
-      enter-from-class="opacity-0 max-h-0"
-      enter-to-class="opacity-100 max-h-[1000px]"
-      leave-active-class="transition-all duration-150 ease-in"
-      leave-from-class="opacity-100 max-h-[1000px]"
-      leave-to-class="opacity-0 max-h-0"
+      :css="false"
+      @before-enter="onChildrenBeforeEnter"
+      @enter="onChildrenEnter"
+      @leave="onChildrenLeave"
     >
       <div v-if="isExpandedState && node.children.length > 0" class="relative overflow-hidden">
         <!-- Vertical Line -->
@@ -321,7 +382,8 @@ watch(() => props.pendingRenamePath, (newPath) => {
           :depth="depth + 1"
           :path="[...path, index]"
           :drag-state="dragState"
-          :is-selected="false"
+          :is-selected="isChildSelected([...path, index])"
+          :selected-paths="selectedPaths"
           :pending-rename-path="pendingRenamePath"
           :is-expanded="!expandedPaths?.has('collapsed-' + [...path, index].join('-'))"
           :expanded-paths="expandedPaths"

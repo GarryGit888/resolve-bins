@@ -10,7 +10,17 @@ directories:
 files:
   - dist/**/*
   - python/**/*
+  - '!python/**/._*'
+  - '!python/**/*.DS_Store'
   - package.json
+
+extraResources:
+  - from: python
+    to: python
+    filter:
+      - '**/*'
+      - '!**/._*'
+      - '!**/.DS_Store'
 
 mac:
   icon: resources/icon.icns

@@ -11,13 +11,18 @@ import {
   normalizeProjectTemplatesData,
   resolveProjectTemplateStructure,
 } from '../shared/project-panel.js'
+import { normalizeMaterialTemplatesData } from '../shared/material-planning.js'
 import type {
+  ApplyTimelinePlanRequest,
   BinNode,
+  CreateMaterialBinsRequest,
   FileOperationResult,
+  MaterialTemplatesData,
   ProjectCreateRequest,
   ProjectGenerateResult,
   ProjectTemplatesData,
   ResolveStatus,
+  ResolveTimelineInfo,
   TemplatesData,
 } from '../shared/types.js'
 
@@ -39,6 +44,11 @@ function getProjectsPath(): string {
   return path.join(userData, 'projects.json')
 }
 
+function getMaterialTemplatesPath(): string {
+  const userData = app.getPath('userData')
+  return path.join(userData, 'material-templates.json')
+}
+
 async function loadTemplates(): Promise<TemplatesData> {
   const filePath = getTemplatesPath()
   try {
@@ -53,6 +63,23 @@ async function saveTemplates(data: TemplatesData): Promise<boolean> {
   const filePath = getTemplatesPath()
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8')
+  return true
+}
+
+async function loadMaterialTemplates(): Promise<MaterialTemplatesData> {
+  const filePath = getMaterialTemplatesPath()
+  try {
+    const data = await fs.readFile(filePath, 'utf-8')
+    return normalizeMaterialTemplatesData(JSON.parse(data))
+  } catch {
+    return {}
+  }
+}
+
+async function saveMaterialTemplates(data: MaterialTemplatesData): Promise<boolean> {
+  const filePath = getMaterialTemplatesPath()
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  await fs.writeFile(filePath, JSON.stringify(normalizeMaterialTemplatesData(data), null, 2), 'utf-8')
   return true
 }
 
@@ -146,7 +173,18 @@ async function generateProject(
 
 function getPythonScriptPath(): string {
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'python', 'create_bins.py')
+    const packagedCandidates = [
+      path.join(process.resourcesPath, 'python', 'create_bins.py'),
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'python', 'create_bins.py'),
+    ]
+
+    for (const candidate of packagedCandidates) {
+      if (fsSync.existsSync(candidate)) {
+        return candidate
+      }
+    }
+
+    return packagedCandidates[0]
   }
   // In dev, go up from dist/main/main to project root
   return path.join(__dirname, '../../../python/create_bins.py')
@@ -162,7 +200,7 @@ function applyToResolve(templateName: string, bins: BinNode[]): Promise<{ succes
     logToFile(`[Apply] Python path: ${pythonPath}`)
     logToFile(`[Apply] Script path: ${scriptPath}`)
 
-    const python = spawn(pythonPath, [scriptPath], {
+    const python = spawn(pythonPath, [scriptPath, '--create-bins'], {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     let settled = false
@@ -207,6 +245,44 @@ function applyToResolve(templateName: string, bins: BinNode[]): Promise<{ succes
     python.on('error', (err) => {
       finish({ success: false, error: `Failed to launch Python: ${err.message}` })
     })
+  })
+}
+
+function runResolveCommand<TPayload = unknown>(
+  command: string,
+  payload?: TPayload,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const scriptPath = getPythonScriptPath()
+    const pythonPath = getPythonPath()
+    const python = spawn(pythonPath, [scriptPath, command], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+
+    let stdout = ''
+    let stderr = ''
+
+    python.stdout.on('data', (data) => {
+      stdout += data.toString()
+    })
+
+    python.stderr.on('data', (data) => {
+      stderr += data.toString()
+    })
+
+    python.on('close', (code) => {
+      resolve({ code: code ?? 1, stdout, stderr })
+    })
+
+    python.on('error', (err) => {
+      reject(err)
+    })
+
+    if (payload !== undefined) {
+      python.stdin.write(JSON.stringify(payload))
+    }
+
+    python.stdin.end()
   })
 }
 
@@ -291,6 +367,80 @@ function checkResolveStatus(): Promise<ResolveStatus> {
       finish({ connected: false, projectName: null, error: 'Python 3 not found in PATH' })
     })
   })
+}
+
+async function createMaterialBins(request: CreateMaterialBinsRequest): Promise<{ success: boolean; error?: string }> {
+  try {
+    const result = await runResolveCommand('--create-material-bins', request)
+    if (result.code === 0) {
+      return { success: true }
+    }
+
+    return {
+      success: false,
+      error: result.stderr || result.stdout || 'Failed to create material bins',
+    }
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+async function getCurrentTimelineInfo(): Promise<ResolveTimelineInfo> {
+  try {
+    const result = await runResolveCommand('--get-current-timeline-info')
+    const raw = result.stdout.trim()
+    if (!raw) {
+      return {
+        connected: false,
+        projectName: null,
+        timelineName: null,
+        startFrame: null,
+        endFrame: null,
+        frameRate: null,
+        totalFrames: null,
+        durationSeconds: null,
+        error: result.stderr || 'Invalid timeline response',
+      }
+    }
+
+    return JSON.parse(raw) as ResolveTimelineInfo
+  } catch (err) {
+    return {
+      connected: false,
+      projectName: null,
+      timelineName: null,
+      startFrame: null,
+      endFrame: null,
+      frameRate: null,
+      totalFrames: null,
+      durationSeconds: null,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+async function applyMaterialPlanMarkers(
+  request: ApplyTimelinePlanRequest,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const result = await runResolveCommand('--apply-material-plan-markers', request)
+    if (result.code === 0) {
+      return { success: true }
+    }
+
+    return {
+      success: false,
+      error: result.stderr || result.stdout || 'Failed to apply material plan markers',
+    }
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
 }
 
 async function readFolderStructure(folderPath: string): Promise<BinNode[]> {
@@ -379,12 +529,32 @@ export function setupIPC() {
     return await saveTemplates(data)
   })
 
+  ipcMain.handle('material-templates:load', async () => {
+    return await loadMaterialTemplates()
+  })
+
+  ipcMain.handle('material-templates:save', async (_, data: MaterialTemplatesData) => {
+    return await saveMaterialTemplates(data)
+  })
+
   ipcMain.handle('resolve:apply', async (_, templateName: string, bins: BinNode[]) => {
     return await applyToResolve(templateName, bins)
   })
 
   ipcMain.handle('resolve:check-status', async () => {
     return await checkResolveStatus()
+  })
+
+  ipcMain.handle('resolve:create-material-bins', async (_, request: CreateMaterialBinsRequest) => {
+    return await createMaterialBins(request)
+  })
+
+  ipcMain.handle('resolve:get-current-timeline-info', async () => {
+    return await getCurrentTimelineInfo()
+  })
+
+  ipcMain.handle('resolve:apply-material-plan-markers', async (_, request: ApplyTimelinePlanRequest) => {
+    return await applyMaterialPlanMarkers(request)
   })
 
   ipcMain.handle('fs:read-folder', async (_, folderPath: string) => {

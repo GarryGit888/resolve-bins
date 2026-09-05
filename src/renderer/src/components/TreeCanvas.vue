@@ -5,6 +5,7 @@ import type { BinNode } from '@shared/types'
 import TreeNode from './TreeNode.vue'
 import { useDragDrop } from '../composables/useDragDrop'
 import { useSelection } from '../composables/useSelection'
+import { getVisibleTreePaths } from '../tree-navigation'
 
 const { t } = useI18n()
 
@@ -28,6 +29,17 @@ const prefixRecursive = ref(localStorage.getItem('prefixRecursive') !== 'false')
 const pendingRenamePath = ref<number[] | null>(null)
 const pendingSelectPath = ref<number[] | null>(null)
 const expandedPaths = ref<Set<string>>(new Set())
+const MAX_HISTORY_ENTRIES = 100
+
+interface HistoryEntry {
+  bins: BinNode[]
+  selectedPaths: number[][]
+}
+
+const undoStack = ref<HistoryEntry[]>([])
+const redoStack = ref<HistoryEntry[]>([])
+const currentBinsSnapshot = ref<BinNode[]>([])
+const currentSnapshotKey = ref('[]')
 
 watch(prefixEnabled, v => localStorage.setItem('prefixEnabled', String(v)))
 watch(prefixPadding, v => localStorage.setItem('prefixPadding', String(v)))
@@ -38,8 +50,146 @@ const PREFIX_RE = /^\d+_/
 const { dragState, dragGhost, startDrag } = useDragDrop()
 const { selectedPaths, isSelected, selectNode, selectAll, clearSelection, getSelectedCount, getSelectedPaths, setBins } = useSelection()
 
+function cloneBins(bins: BinNode[]): BinNode[] {
+  return JSON.parse(JSON.stringify(bins))
+}
+
+function clonePaths(paths: number[][]): number[][] {
+  return paths.map((path) => [...path])
+}
+
+function serializeBins(bins: BinNode[]): string {
+  return JSON.stringify(bins)
+}
+
+function pathExistsInBins(bins: BinNode[], path: number[]): boolean {
+  let current = bins
+
+  for (let i = 0; i < path.length; i++) {
+    const index = path[i]
+    if (!Number.isInteger(index) || index < 0 || index >= current.length) {
+      return false
+    }
+
+    if (i === path.length - 1) {
+      return true
+    }
+
+    current = current[index].children
+  }
+
+  return path.length === 0
+}
+
+function filterValidPaths(bins: BinNode[], paths: number[][]): number[][] {
+  const unique = new Set<string>()
+  const valid: number[][] = []
+
+  for (const path of paths) {
+    if (!pathExistsInBins(bins, path)) {
+      continue
+    }
+
+    const key = path.join('-')
+    if (unique.has(key)) {
+      continue
+    }
+
+    unique.add(key)
+    valid.push([...path])
+  }
+
+  return valid
+}
+
+function restoreSelection(paths: number[][]) {
+  clearSelection()
+
+  paths.forEach((path, index) => {
+    selectNode(path, index === 0 ? undefined : { ctrl: true })
+  })
+}
+
+function createHistoryEntry(bins: BinNode[], selected: number[][] = getSelectedPaths()): HistoryEntry {
+  return {
+    bins: cloneBins(bins),
+    selectedPaths: clonePaths(filterValidPaths(bins, selected)),
+  }
+}
+
+function syncSnapshot(bins: BinNode[]) {
+  const snapshot = cloneBins(bins)
+  currentBinsSnapshot.value = snapshot
+  currentSnapshotKey.value = serializeBins(snapshot)
+  setBins(snapshot)
+}
+
+function resetHistoryState(bins: BinNode[], selected: number[][] = getSelectedPaths()) {
+  const validSelected = filterValidPaths(bins, selected)
+  undoStack.value = []
+  redoStack.value = []
+  syncSnapshot(bins)
+  restoreSelection(validSelected)
+}
+
+function commitBins(
+  nextBins: BinNode[],
+  options?: {
+    selectedPaths?: number[][]
+    pendingRenamePath?: number[] | null
+  },
+) {
+  const normalizedBins = cloneBins(nextBins)
+  const nextSelectedPaths = filterValidPaths(
+    normalizedBins,
+    options?.selectedPaths ?? getSelectedPaths(),
+  )
+
+  undoStack.value = [...undoStack.value, createHistoryEntry(currentBinsSnapshot.value)].slice(-MAX_HISTORY_ENTRIES)
+  redoStack.value = []
+  syncSnapshot(normalizedBins)
+  emit('update', cloneBins(normalizedBins))
+  restoreSelection(nextSelectedPaths)
+
+  pendingRenamePath.value = null
+  if (options?.pendingRenamePath) {
+    requestAnimationFrame(() => {
+      pendingRenamePath.value = [...options.pendingRenamePath!]
+    })
+  }
+}
+
+function applyHistoryEntry(entry: HistoryEntry) {
+  syncSnapshot(entry.bins)
+  emit('update', cloneBins(entry.bins))
+  restoreSelection(entry.selectedPaths)
+  pendingRenamePath.value = null
+}
+
+function undo() {
+  const previous = undoStack.value[undoStack.value.length - 1]
+  if (!previous) {
+    return
+  }
+
+  undoStack.value = undoStack.value.slice(0, -1)
+  redoStack.value = [...redoStack.value, createHistoryEntry(currentBinsSnapshot.value)]
+  applyHistoryEntry(previous)
+}
+
+function redo() {
+  const next = redoStack.value[redoStack.value.length - 1]
+  if (!next) {
+    return
+  }
+
+  redoStack.value = redoStack.value.slice(0, -1)
+  undoStack.value = [...undoStack.value, createHistoryEntry(currentBinsSnapshot.value)].slice(-MAX_HISTORY_ENTRIES)
+  applyHistoryEntry(next)
+}
+
 function updateNode(path: number[], updater: (node: BinNode) => BinNode) {
-  const newBins = JSON.parse(JSON.stringify(props.bins))
+  const newBins = cloneBins(currentBinsSnapshot.value)
   if (path.length === 0) return
 
   let current = newBins
@@ -49,11 +199,11 @@ function updateNode(path: number[], updater: (node: BinNode) => BinNode) {
   const lastIndex = path[path.length - 1]
   current[lastIndex] = updater(current[lastIndex])
 
-  emit('update', newBins)
+  commitBins(newBins)
 }
 
 function deleteNode(path: number[]) {
-  const newBins = JSON.parse(JSON.stringify(props.bins))
+  const newBins = cloneBins(currentBinsSnapshot.value)
   if (path.length === 0) return
 
   let current = newBins
@@ -72,67 +222,53 @@ function deleteNode(path: number[]) {
   } else if (path.length > 1) {
     selectPath = path.slice(0, -1)
   }
-  
-  clearSelection()
-  emit('update', newBins)
-  
-  // Use requestAnimationFrame to ensure DOM is updated
-  if (selectPath) {
-    requestAnimationFrame(() => {
-      selectNode(selectPath!)
-    })
-  }
+
+  commitBins(newBins, { selectedPaths: selectPath ? [selectPath] : [] })
+}
+
+function prefixedName(index: number): string {
+  const baseName = t('tree.newBin')
+  return `${String(index + 1).padStart(prefixPadding.value, '0')}_${baseName}`
+}
+
+function renumberSiblings(nodes: BinNode[]) {
+  nodes.forEach((node, i) => {
+    const clean = node.name.replace(PREFIX_RE, '')
+    node.name = `${String(i + 1).padStart(prefixPadding.value, '0')}_${clean}`
+  })
 }
 
 function addChild(path: number[]) {
-  const newBins = JSON.parse(JSON.stringify(props.bins))
+  const newBins = cloneBins(currentBinsSnapshot.value)
 
   let current = newBins
   for (let i = 0; i < path.length; i++) {
     current = current[path[i]].children
   }
   const newIndex = current.length
-  const baseName = t('tree.newBin')
-  current.push({ name: prefixEnabled.value ? `${String(newIndex + 1).padStart(prefixPadding.value, '0')}_${baseName}` : baseName, children: [] })
+  current.push({ name: prefixEnabled.value ? prefixedName(newIndex) : t('tree.newBin'), children: [] })
 
   if (prefixEnabled.value) {
-    current.forEach((node, i) => {
-      const clean = node.name.replace(PREFIX_RE, '')
-      node.name = `${String(i + 1).padStart(prefixPadding.value, '0')}_${clean}`
-    })
+    renumberSiblings(current)
   }
 
-  emit('update', newBins)
-  
-  // Use requestAnimationFrame to ensure DOM is updated
-  requestAnimationFrame(() => {
-    pendingRenamePath.value = [...path, newIndex]
-  })
+  commitBins(newBins, { pendingRenamePath: [...path, newIndex] })
 }
 
 function addRootBin() {
-  const newBins = JSON.parse(JSON.stringify(props.bins))
+  const newBins = cloneBins(currentBinsSnapshot.value)
   const newIndex = newBins.length
-  const baseName = t('tree.newBin')
-  newBins.push({ name: prefixEnabled.value ? `${String(newIndex + 1).padStart(prefixPadding.value, '0')}_${baseName}` : baseName, children: [] })
+  newBins.push({ name: prefixEnabled.value ? prefixedName(newIndex) : t('tree.newBin'), children: [] })
 
   if (prefixEnabled.value) {
-    newBins.forEach((node, i) => {
-      const clean = node.name.replace(PREFIX_RE, '')
-      node.name = `${String(i + 1).padStart(prefixPadding.value, '0')}_${clean}`
-    })
+    renumberSiblings(newBins)
   }
-  
-  emit('update', newBins)
-  
-  // Use requestAnimationFrame to ensure DOM is updated
-  requestAnimationFrame(() => {
-    pendingRenamePath.value = [newIndex]
-  })
+
+  commitBins(newBins, { pendingRenamePath: [newIndex] })
 }
 
 function duplicateNode(path: number[]) {
-  const newBins = JSON.parse(JSON.stringify(props.bins))
+  const newBins = cloneBins(currentBinsSnapshot.value)
   if (path.length === 0) return
 
   let current = newBins
@@ -144,7 +280,7 @@ function duplicateNode(path: number[]) {
   clone.name = clone.name + t('tree.copySuffix')
   current.splice(lastIndex + 1, 0, clone)
 
-  emit('update', newBins)
+  commitBins(newBins, { selectedPaths: [[...path.slice(0, -1), lastIndex + 1]] })
 }
 
 function getNodeAtPath(bins: BinNode[], path: number[]): BinNode | null {
@@ -180,28 +316,42 @@ function insertNodeAtPath(bins: BinNode[], path: number[], node: BinNode) {
 function handleDrop() {
   if (!dragState.sourcePath || !dragState.dropPosition) return
 
-  const newBins = JSON.parse(JSON.stringify(props.bins))
-  const sourceNode = removeNodeAtPath(newBins, dragState.sourcePath)
+  const newBins = cloneBins(currentBinsSnapshot.value)
+  const sourcePath = dragState.sourcePath
+  const sourceNode = removeNodeAtPath(newBins, sourcePath)
   if (!sourceNode) return
+
+  // After removing the source, sibling indices that came after it shift by one.
+  function adjustedTargetPath(targetPath: number[]): number[] {
+    const sameParent = sourcePath.length === targetPath.length
+      && sourcePath.slice(0, -1).join('-') === targetPath.slice(0, -1).join('-')
+    if (!sameParent) return [...targetPath]
+    const sourceIndex = sourcePath[sourcePath.length - 1]
+    const targetIndex = targetPath[targetPath.length - 1]
+    if (sourceIndex < targetIndex) {
+      return [...targetPath.slice(0, -1), targetIndex - 1]
+    }
+    return [...targetPath]
+  }
 
   if (dragState.dropPosition === 'root') {
     newBins.push(sourceNode)
   } else if (dragState.targetPath) {
     if (dragState.dropPosition === 'inside') {
-      const targetNode = getNodeAtPath(newBins, dragState.targetPath)
+      const targetNode = getNodeAtPath(newBins, adjustedTargetPath(dragState.targetPath))
       if (targetNode) {
         targetNode.children.push(sourceNode)
       }
     } else if (dragState.dropPosition === 'before') {
-      insertNodeAtPath(newBins, dragState.targetPath, sourceNode)
+      insertNodeAtPath(newBins, adjustedTargetPath(dragState.targetPath), sourceNode)
     } else if (dragState.dropPosition === 'after') {
-      const targetPath = [...dragState.targetPath]
+      const targetPath = adjustedTargetPath(dragState.targetPath)
       targetPath[targetPath.length - 1]++
       insertNodeAtPath(newBins, targetPath, sourceNode)
     }
   }
 
-  emit('update', newBins)
+  commitBins(newBins)
   dragState.sourcePath = null
   dragState.sourceNode = null
 }
@@ -225,7 +375,7 @@ function handleDragStart(e: MouseEvent, path: number[], node: BinNode) {
 function handleNodeClick(path: number[], event: MouseEvent) {
   const isCtrl = event.ctrlKey || event.metaKey
   const isShift = event.shiftKey
-  selectNode(path, { ctrl: isCtrl, shift: isShift })
+  selectNode(path, { ctrl: isCtrl, shift: isShift, isExpanded: isPathExpanded })
 }
 
 function handleAddSibling(path: number[]) {
@@ -233,24 +383,23 @@ function handleAddSibling(path: number[]) {
     addRootBin()
     return
   }
-  
+
   const parentPath = path.slice(0, -1)
-  const newBins = JSON.parse(JSON.stringify(props.bins))
-  
+  const newBins = cloneBins(currentBinsSnapshot.value)
+
   let current = newBins
   for (let i = 0; i < parentPath.length; i++) {
     current = current[parentPath[i]].children
   }
-  
+
   const siblingIndex = path[path.length - 1] + 1
-  current.splice(siblingIndex, 0, { name: t('tree.newBin'), children: [] })
-  
-  emit('update', newBins)
-  
-  // Use requestAnimationFrame to ensure DOM is updated
-  requestAnimationFrame(() => {
-    pendingRenamePath.value = [...parentPath, siblingIndex]
-  })
+  current.splice(siblingIndex, 0, { name: prefixEnabled.value ? prefixedName(siblingIndex) : t('tree.newBin'), children: [] })
+
+  if (prefixEnabled.value) {
+    renumberSiblings(current)
+  }
+
+  commitBins(newBins, { pendingRenamePath: [...parentPath, siblingIndex] })
 }
 
 function getFirstSelectedPath(): number[] | null {
@@ -261,24 +410,6 @@ function getFirstSelectedPath(): number[] | null {
 function getParentPath(path: number[]): number[] | null {
   if (path.length <= 1) return null
   return path.slice(0, -1)
-}
-
-// Get all visible paths in order (for navigation)
-function getVisiblePaths(): number[][] {
-  const paths: number[][] = []
-  
-  function collectPaths(nodes: BinNode[], currentPath: number[]) {
-    for (let i = 0; i < nodes.length; i++) {
-      const path = [...currentPath, i]
-      paths.push(path)
-      if (nodes[i].children.length > 0 && isPathExpanded(path)) {
-        collectPaths(nodes[i].children, path)
-      }
-    }
-  }
-  
-  collectPaths(props.bins, [])
-  return paths
 }
 
 // Check if a path is expanded (default: expanded, only track collapsed state)
@@ -312,35 +443,50 @@ function startNodeRename(path: number[]) {
 
 function handleKeyDown(event: KeyboardEvent) {
   const isMeta = event.ctrlKey || event.metaKey
-  
+
   // Skip if user is typing in an input
   const target = event.target as HTMLElement
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
     return
   }
-  
-  // Ctrl/Cmd + A: Select all
-  if (isMeta && event.key === 'a') {
+
+  if (isMeta && !event.shiftKey && event.key.toLowerCase() === 'z') {
     event.preventDefault()
-    selectAll(props.bins)
+    undo()
     return
   }
 
-  // Escape: Clear selection
+  if (isMeta && event.shiftKey && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    redo()
+    return
+  }
+
+  // Ctrl/Cmd + A: Select all
+  if (isMeta && event.key.toLowerCase() === 'a') {
+    event.preventDefault()
+    selectAll(props.bins, isPathExpanded)
+    return
+  }
+
+  // Escape: Close menus and clear selection
   if (event.key === 'Escape') {
+    hideContextMenu()
+    sortMenu.value = false
+    prefixMenu.value = false
     clearSelection()
     return
   }
 
   // Cmd + N: New root folder
-  if (isMeta && !event.shiftKey && event.key === 'n') {
+  if (isMeta && !event.shiftKey && event.key.toLowerCase() === 'n') {
     event.preventDefault()
     addRootBin()
     return
   }
 
   // Cmd + Shift + N: New child folder
-  if (isMeta && event.shiftKey && (event.key === 'N' || event.key === 'n')) {
+  if (isMeta && event.shiftKey && event.key.toLowerCase() === 'n') {
     event.preventDefault()
     const selectedPath = getFirstSelectedPath()
     if (selectedPath) {
@@ -375,8 +521,13 @@ function handleKeyDown(event: KeyboardEvent) {
     return
   }
 
-  // Space: Start rename selected folder
-  if (event.key === ' ') {
+  // Single-key shortcuts below must not fire while Cmd/Ctrl is held
+  if (isMeta || event.altKey) {
+    return
+  }
+
+  // Space or F2: Start rename selected folder
+  if (event.key === ' ' || event.key === 'F2') {
     event.preventDefault()
     const selectedPath = getFirstSelectedPath()
     if (selectedPath) {
@@ -394,9 +545,11 @@ function handleKeyDown(event: KeyboardEvent) {
 
   // Arrow keys and WASD navigation
   const selectedPath = getFirstSelectedPath()
+  const visiblePaths = getVisibleTreePaths(props.bins, isPathExpanded)
+
   if (!selectedPath) {
     // If nothing selected, select first item on arrow down/right or S/D
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 's' || event.key === 'd') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 's' || event.key === 'd' || event.key === 'S' || event.key === 'D') {
       event.preventDefault()
       if (props.bins.length > 0) {
         selectNode([0])
@@ -405,8 +558,16 @@ function handleKeyDown(event: KeyboardEvent) {
     return
   }
 
-  const visiblePaths = getVisiblePaths()
   const currentIndex = visiblePaths.findIndex(p => p.join('-') === selectedPath.join('-'))
+
+  // Home or End: Jump to first / last visible folder
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault()
+    if (visiblePaths.length > 0) {
+      selectNode(event.key === 'Home' ? visiblePaths[0] : visiblePaths[visiblePaths.length - 1])
+    }
+    return
+  }
 
   // Up arrow or W: Select previous folder
   if (event.key === 'ArrowUp' || event.key === 'w' || event.key === 'W') {
@@ -459,10 +620,19 @@ function handleCanvasClick(event: MouseEvent) {
   }
 }
 
-// Watch for bins changes and update selection state
-watch(() => props.bins, (newBins) => {
-  setBins(newBins)
-}, { immediate: true })
+watch(
+  [() => props.templateName, () => serializeBins(props.bins)],
+  ([templateName, binsKey], previous) => {
+    const prevTemplateName = previous?.[0]
+    const nextBins = cloneBins(props.bins)
+    setBins(nextBins)
+
+    if (templateName !== prevTemplateName || binsKey !== currentSnapshotKey.value) {
+      resetHistoryState(nextBins)
+    }
+  },
+  { immediate: true },
+)
 
 function showContextMenu(e: MouseEvent, path: number[] | null) {
   e.preventDefault()
@@ -470,7 +640,10 @@ function showContextMenu(e: MouseEvent, path: number[] | null) {
   if (path && !isSelected(path)) {
     selectNode(path)
   }
-  contextMenu.value = { x: e.clientX, y: e.clientY, path }
+  // Keep the menu inside the viewport
+  const menuX = Math.min(e.clientX, window.innerWidth - 200)
+  const menuY = Math.min(e.clientY, window.innerHeight - 360)
+  contextMenu.value = { x: Math.max(4, menuX), y: Math.max(4, menuY), path }
 }
 
 function hideContextMenu() {
@@ -487,6 +660,9 @@ function handleContextAction(action: string) {
       break
     case 'addChild':
       if (path) addChild(path)
+      break
+    case 'rename':
+      if (path) startNodeRename(path)
       break
     case 'duplicate':
       if (path) duplicateNode(path)
@@ -544,8 +720,8 @@ function sortNodes(nodes: BinNode[], mode: string, recursive: boolean): BinNode[
 }
 
 function handleSort(mode: string) {
-  const newBins = sortNodes(JSON.parse(JSON.stringify(props.bins)), mode, sortRecursive.value)
-  emit('update', newBins)
+  const newBins = sortNodes(cloneBins(currentBinsSnapshot.value), mode, sortRecursive.value)
+  commitBins(newBins)
   sortMenu.value = false
 }
 
@@ -574,15 +750,15 @@ function removePrefix(nodes: BinNode[], recursive: boolean): BinNode[] {
 
 function handleApplyPrefix() {
   if (props.bins.length === 0) return
-  const newBins = addPrefix(JSON.parse(JSON.stringify(props.bins)), prefixPadding.value, prefixRecursive.value)
-  emit('update', newBins)
+  const newBins = addPrefix(cloneBins(currentBinsSnapshot.value), prefixPadding.value, prefixRecursive.value)
+  commitBins(newBins)
   prefixMenu.value = false
 }
 
 function handleRemovePrefix() {
   if (props.bins.length === 0) return
-  const newBins = removePrefix(JSON.parse(JSON.stringify(props.bins)), prefixRecursive.value)
-  emit('update', newBins)
+  const newBins = removePrefix(cloneBins(currentBinsSnapshot.value), prefixRecursive.value)
+  commitBins(newBins)
   prefixMenu.value = false
 }
 
@@ -592,7 +768,7 @@ function getNodeColor(path: number[]): string | null {
 }
 
 function changeNodeColor(path: number[], color: string | null) {
-  const newBins = JSON.parse(JSON.stringify(props.bins))
+  const newBins = cloneBins(currentBinsSnapshot.value)
   
   // If the right-clicked node is selected, change all selected nodes
   const pathsToChange: number[][] = []
@@ -614,8 +790,8 @@ function changeNodeColor(path: number[], color: string | null) {
       delete current[lastIndex].color
     }
   }
-  
-  emit('update', newBins)
+
+  commitBins(newBins)
 }
 </script>
 
@@ -628,22 +804,22 @@ function changeNodeColor(path: number[], color: string | null) {
     data-tree-canvas
   >
     <!-- Header -->
-    <div class="px-4 py-3 border-b border-app-border flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="text-app-muted">
+    <div class="px-4 py-3 border-b border-app-border flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2 min-w-0 flex-1">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="text-app-muted flex-shrink-0">
           <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="text-xs font-semibold text-app-muted uppercase tracking-wider">
+        <span class="text-xs font-semibold text-app-muted uppercase tracking-wider truncate" :title="templateName || t('tree.noTemplate')">
           {{ templateName || t('tree.noTemplate') }}
         </span>
-        <span v-if="bins.length > 0" class="text-[10px] text-app-muted bg-app-gray px-1.5 py-0.5 rounded-full font-mono">
+        <span v-if="bins.length > 0" class="text-[10px] text-app-muted bg-app-gray px-1.5 py-0.5 rounded-full font-mono flex-shrink-0">
           {{ bins.length }}
         </span>
-        <span v-if="getSelectedCount() > 0" class="text-[10px] text-app-orange bg-app-orange/20 px-1.5 py-0.5 rounded-full font-mono">
+        <span v-if="getSelectedCount() > 0" class="text-[10px] text-app-orange bg-app-orange/20 px-1.5 py-0.5 rounded-full font-mono flex-shrink-0">
           {{ t('tree.selected', { count: getSelectedCount() }) }}
         </span>
       </div>
-      <div v-if="templateName" class="flex items-center gap-1.5">
+      <div v-if="templateName" class="flex items-center gap-1.5 flex-shrink-0">
         <!-- Prefix Rules Button -->
         <div class="relative">
           <button
@@ -662,18 +838,11 @@ function changeNodeColor(path: number[], color: string | null) {
             {{ t('tree.prefix.title') }}
           </button>
           <!-- Prefix Dropdown -->
-          <Transition
-            enter-active-class="transition duration-100 ease-out"
-            enter-from-class="scale-95 opacity-0"
-            enter-to-class="scale-100 opacity-100"
-            leave-active-class="transition duration-75 ease-in"
-            leave-from-class="scale-100 opacity-100"
-            leave-to-class="scale-95 opacity-0"
-          >
+          <Transition name="menu-spring">
             <div
               v-if="prefixMenu"
               @click.stop
-              class="app-flyout absolute left-0 top-full mt-1 z-50 border border-app-border rounded-xl py-1.5 min-w-[220px] backdrop-blur-sm"
+              class="app-flyout origin-top-left absolute left-0 top-full mt-1 z-50 border border-app-border rounded-xl py-1.5 min-w-[220px] backdrop-blur-sm"
             >
               <label
                 class="w-full text-left px-3 py-2 text-sm text-app-text hover:bg-app-gray flex items-center gap-3 transition-colors cursor-pointer"
@@ -761,18 +930,11 @@ function changeNodeColor(path: number[], color: string | null) {
             {{ t('tree.sort.title') }}
           </button>
           <!-- Sort Dropdown -->
-          <Transition
-            enter-active-class="transition duration-100 ease-out"
-            enter-from-class="scale-95 opacity-0"
-            enter-to-class="scale-100 opacity-100"
-            leave-active-class="transition duration-75 ease-in"
-            leave-from-class="scale-100 opacity-100"
-            leave-to-class="scale-95 opacity-0"
-          >
+          <Transition name="menu-spring">
             <div
               v-if="sortMenu"
               @click.stop
-              class="app-flyout absolute right-0 top-full mt-1 z-50 border border-app-border rounded-xl py-1.5 min-w-[180px] backdrop-blur-sm"
+              class="app-flyout origin-top-right absolute right-0 top-full mt-1 z-50 border border-app-border rounded-xl py-1.5 min-w-[180px] backdrop-blur-sm"
             >
               <button
                 @click="handleSort('nameAsc')"
@@ -889,6 +1051,7 @@ function changeNodeColor(path: number[], color: string | null) {
           :path="[index]"
           :drag-state="dragState"
           :is-selected="isSelected([index])"
+          :selected-paths="selectedPaths"
           :pending-rename-path="pendingRenamePath"
           :is-expanded="isPathExpanded([index])"
           :expanded-paths="expandedPaths"
@@ -916,7 +1079,7 @@ function changeNodeColor(path: number[], color: string | null) {
           top: dragGhost.y + 'px',
           boxShadow: '0 18px 36px -24px rgb(var(--app-shadow-strong) / 0.45)',
         }"
-        class="fixed z-[9999] pointer-events-none px-3 py-1.5 bg-app-dark border border-app-orange rounded-lg text-sm text-app-text"
+        class="drag-ghost fixed z-[9999] pointer-events-none px-3 py-1.5 bg-app-dark border border-app-orange rounded-lg text-sm text-app-text"
       >
         {{ dragGhost.name }}
       </div>
@@ -924,18 +1087,11 @@ function changeNodeColor(path: number[], color: string | null) {
 
     <!-- Context Menu -->
     <Teleport to="body">
-      <Transition
-        enter-active-class="transition duration-100 ease-out"
-        enter-from-class="scale-95 opacity-0"
-        enter-to-class="scale-100 opacity-100"
-        leave-active-class="transition duration-75 ease-in"
-        leave-from-class="scale-100 opacity-100"
-        leave-to-class="scale-95 opacity-0"
-      >
+      <Transition name="menu-spring">
         <div
           v-if="contextMenu"
           :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-          class="app-flyout fixed z-50 border border-app-border rounded-xl py-1.5 min-w-[160px] backdrop-blur-sm"
+          class="app-flyout origin-top-left fixed z-50 border border-app-border rounded-xl py-1.5 min-w-[160px] backdrop-blur-sm"
           @click.stop
         >
           <button
@@ -961,6 +1117,17 @@ function changeNodeColor(path: number[], color: string | null) {
                 </svg>
               </span>
               {{ t('tree.contextMenu.addChild') }}
+            </button>
+            <button
+              @click="handleContextAction('rename')"
+              class="w-full text-left px-3 py-2 text-sm text-app-text hover:bg-app-gray flex items-center gap-3 transition-colors"
+            >
+              <span class="w-5 h-5 flex items-center justify-center text-app-muted">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                  <path d="M8.5 1.5l2 2L4 10H2v-2l6.5-6.5z" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              {{ t('tree.contextMenu.rename') }}
             </button>
             <button
               @click="handleContextAction('duplicate')"

@@ -13,9 +13,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     load: () => ipcRenderer.invoke('templates:load'),
     save: (data) => ipcRenderer.invoke('templates:save', toPlainIpcPayload(data)),
   },
+  materialTemplates: {
+    load: () => ipcRenderer.invoke('material-templates:load'),
+    save: (data) => ipcRenderer.invoke('material-templates:save', toPlainIpcPayload(data)),
+  },
   resolve: {
     apply: (templateName, bins) => ipcRenderer.invoke('resolve:apply', templateName, toPlainIpcPayload(bins)),
     checkStatus: () => ipcRenderer.invoke('resolve:check-status'),
+    createMaterialBins: (request) => ipcRenderer.invoke('resolve:create-material-bins', toPlainIpcPayload(request)),
+    getCurrentTimelineInfo: () => ipcRenderer.invoke('resolve:get-current-timeline-info'),
+    applyMaterialPlanMarkers: (request) => ipcRenderer.invoke('resolve:apply-material-plan-markers', toPlainIpcPayload(request)),
   },
   fs: {
     readFolder: (folderPath) => ipcRenderer.invoke('fs:read-folder', folderPath),

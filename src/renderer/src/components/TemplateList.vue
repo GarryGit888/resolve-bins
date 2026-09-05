@@ -1,33 +1,48 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from '../i18n'
-import type { BinNode, TemplatesData } from '@shared/types'
+import type { BinNode, MaterialTemplateNode, MaterialTemplatesData, TemplatesData } from '@shared/types'
 
 const { t } = useI18n()
 
-const props = defineProps<{
-  templates: TemplatesData
+type TemplatePreset = {
+  key: string
+  name: string
+  icon: string
+  bins: BinNode[] | MaterialTemplateNode[]
+}
+
+const props = withDefaults(defineProps<{
+  templates: TemplatesData | MaterialTemplatesData
   selected: string | null
-}>()
+  importEnabled?: boolean
+  i18nKeyPrefix?: 'templates' | 'materialTemplates'
+  presets?: TemplatePreset[]
+}>(), {
+  importEnabled: true,
+  i18nKeyPrefix: 'templates',
+  presets: undefined,
+})
 
 const emit = defineEmits<{
   select: [name: string]
   create: [name: string]
   delete: [name: string]
   rename: [oldName: string, newName: string]
-  createFromPreset: [name: string, bins: BinNode[]]
+  createFromPreset: [name: string, bins: BinNode[] | MaterialTemplateNode[]]
   importFolder: [folders: { name: string; bins: BinNode[] }[]]
 }>()
 
 const isCreating = ref(false)
 const newTemplateName = ref('')
+const createError = ref('')
 const editingName = ref<string | null>(null)
 const editValue = ref('')
 const showPresets = ref(false)
 const isDragOver = ref(false)
 const isImporting = ref(false)
 
-const presets = computed(() => [
+const defaultPresets = computed<TemplatePreset[]>(() => [
   {
     key: 'youtubeVlog',
     name: t('templates.presets.youtubeVlog'),
@@ -115,10 +130,14 @@ const presets = computed(() => [
   },
 ])
 
+const presets = computed(() => props.presets ?? defaultPresets.value)
+const keyPrefix = computed(() => props.i18nKeyPrefix)
+
 function startCreate() {
   showPresets.value = false
   isCreating.value = true
   newTemplateName.value = ''
+  createError.value = ''
   setTimeout(() => {
     const input = document.getElementById('new-template-input') as HTMLInputElement
     input?.focus()
@@ -127,16 +146,25 @@ function startCreate() {
 
 function confirmCreate() {
   const name = newTemplateName.value.trim()
-  if (name && !props.templates[name]) {
-    emit('create', name)
+  if (!name) {
+    isCreating.value = false
+    createError.value = ''
+    return
   }
+  if (props.templates[name]) {
+    createError.value = t(`${keyPrefix}.nameExists`)
+    return
+  }
+  emit('create', name)
   isCreating.value = false
+  createError.value = ''
   newTemplateName.value = ''
 }
 
 function cancelCreate() {
   isCreating.value = false
   newTemplateName.value = ''
+  createError.value = ''
 }
 
 function togglePresets() {
@@ -212,6 +240,10 @@ async function handleDrop(e: DragEvent) {
   e.stopPropagation()
   isDragOver.value = false
 
+  if (!props.importEnabled) {
+    return
+  }
+
   const files = e.dataTransfer?.files
   if (!files || files.length === 0) return
 
@@ -270,8 +302,8 @@ const templateNames = () => Object.keys(props.templates)
           <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M12 11v6M9 14l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <p class="text-sm font-medium text-app-orange">{{ t('templates.import.dropHere') }}</p>
-        <p class="text-xs text-app-orange/70 mt-1">{{ t('templates.import.dropHint') }}</p>
+        <p class="text-sm font-medium text-app-orange">{{ t(`${keyPrefix}.import.dropHere`) }}</p>
+        <p class="text-xs text-app-orange/70 mt-1">{{ t(`${keyPrefix}.import.dropHint`) }}</p>
       </div>
     </Transition>
 
@@ -289,20 +321,20 @@ const templateNames = () => Object.keys(props.templates)
         class="absolute inset-0 z-50 bg-app-dark/80 backdrop-blur-sm flex flex-col items-center justify-center"
       >
         <div class="w-8 h-8 border-2 border-app-orange border-t-transparent rounded-full animate-spin mb-3"></div>
-        <p class="text-sm text-app-text">{{ t('templates.import.importing') }}</p>
+        <p class="text-sm text-app-text">{{ t(`${keyPrefix}.import.importing`) }}</p>
       </div>
     </Transition>
 
     <!-- Header -->
     <div class="px-3 py-3 border-t border-b border-app-border flex items-center justify-between">
-      <span class="text-xs font-semibold text-app-muted uppercase tracking-wider">{{ t('templates.header') }}</span>
+      <span class="text-xs font-semibold text-app-muted uppercase tracking-wider">{{ t(`${keyPrefix}.header`) }}</span>
       <div class="flex items-center gap-0.5">
         <!-- Preset Button -->
         <button
           @click="togglePresets"
-          class="no-drag w-7 h-7 flex items-center justify-center rounded-md transition-colors"
+          class="no-drag w-7 h-7 flex items-center justify-center rounded-md transition-all active:scale-90"
           :class="showPresets ? 'bg-app-orange text-white' : 'hover:bg-app-gray text-app-muted hover:text-app-text'"
-          :title="t('templates.loadPreset')"
+          :title="t(`${keyPrefix}.loadPreset`)"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
             <rect x="1" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
@@ -314,8 +346,8 @@ const templateNames = () => Object.keys(props.templates)
         <!-- New Template Button -->
         <button
           @click="startCreate"
-          class="no-drag w-7 h-7 flex items-center justify-center rounded-md hover:bg-app-gray text-app-muted hover:text-app-orange transition-colors"
-          :title="t('templates.newEmpty')"
+          class="no-drag w-7 h-7 flex items-center justify-center rounded-md hover:bg-app-gray text-app-muted hover:text-app-orange transition-all active:scale-90"
+          :title="t(`${keyPrefix}.newEmpty`)"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
             <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
@@ -325,17 +357,10 @@ const templateNames = () => Object.keys(props.templates)
     </div>
 
     <!-- Presets Panel -->
-    <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="opacity-0 -translate-y-2"
-      enter-to-class="opacity-100 translate-y-0"
-      leave-active-class="transition duration-150 ease-in"
-      leave-from-class="opacity-100 translate-y-0"
-      leave-to-class="opacity-0 -translate-y-2"
-    >
+    <Transition name="slide-spring">
       <div v-if="showPresets" class="border-b border-app-border bg-app-gray/30">
         <div class="p-2 space-y-0.5">
-          <p class="text-[10px] text-app-muted uppercase tracking-wider px-2 py-1">{{ t('templates.quickStart') }}</p>
+          <p class="text-[10px] text-app-muted uppercase tracking-wider px-2 py-1">{{ t(`${keyPrefix}.quickStart`) }}</p>
           <button
             v-for="preset in presets"
             :key="preset.key"
@@ -352,14 +377,7 @@ const templateNames = () => Object.keys(props.templates)
     <!-- List -->
     <div class="flex-1 overflow-y-auto py-1">
       <!-- New Template Input -->
-      <Transition
-        enter-active-class="transition duration-150 ease-out"
-        enter-from-class="opacity-0"
-        enter-to-class="opacity-100"
-        leave-active-class="transition duration-100 ease-in"
-        leave-from-class="opacity-100"
-        leave-to-class="opacity-0"
-      >
+      <Transition name="slide-spring">
         <div v-if="isCreating" class="px-3 py-1.5">
           <input
             id="new-template-input"
@@ -367,9 +385,12 @@ const templateNames = () => Object.keys(props.templates)
             @keydown.enter="confirmCreate"
             @keydown.escape="cancelCreate"
             @blur="confirmCreate"
-            :placeholder="t('templates.placeholder')"
-            class="w-full bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border border-app-border focus:border-app-orange outline-none transition-colors"
+            @input="createError = ''"
+            :placeholder="t(`${keyPrefix}.placeholder`)"
+            class="w-full bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border outline-none transition-colors"
+            :class="createError ? 'border-app-error' : 'border-app-border focus:border-app-orange'"
           />
+          <p v-if="createError" class="mt-1 text-[11px] text-app-error">{{ createError }}</p>
         </div>
       </Transition>
 
@@ -419,7 +440,7 @@ const templateNames = () => Object.keys(props.templates)
           v-if="editingName !== name"
           @click.stop="handleDelete(name)"
           class="no-drag opacity-0 group-hover:opacity-100 ml-1 w-6 h-6 flex items-center justify-center rounded-md hover:bg-app-error/20 text-app-muted hover:text-app-error transition-all"
-          :title="t('templates.delete')"
+          :title="t(`${keyPrefix}.delete`)"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
             <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
@@ -434,15 +455,15 @@ const templateNames = () => Object.keys(props.templates)
             <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <p class="text-sm text-app-muted mb-1">{{ t('templates.noTemplates') }}</p>
-        <p class="text-xs text-app-muted/60">{{ t('templates.noTemplatesHint') }}</p>
+        <p class="text-sm text-app-muted mb-1">{{ t(`${keyPrefix}.noTemplates`) }}</p>
+        <p class="text-xs text-app-muted/60">{{ t(`${keyPrefix}.noTemplatesHint`) }}</p>
       </div>
     </div>
 
     <!-- Footer -->
     <div class="px-3 py-2 border-t border-app-border">
       <p class="text-[10px] text-app-muted/60 text-center">
-        {{ t('templates.count', { count: templateNames().length, s: templateNames().length !== 1 ? 's' : '' }) }}
+        {{ t(`${keyPrefix}.count`, { count: templateNames().length, s: templateNames().length !== 1 ? 's' : '' }) }}
       </p>
     </div>
   </div>

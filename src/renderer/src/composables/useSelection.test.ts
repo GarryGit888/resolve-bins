@@ -82,4 +82,26 @@ describe('useSelection', () => {
     selection.selectNode([2], { shift: true })
     expect(selection.getSelectedCount()).toBe(5) // All nodes from folder 1 to folder 3
   })
+
+  it('should exclude collapsed children from range selection', () => {
+    selection.setBins(mockBins)
+    const isExpanded = (path: number[]) => path.join('-') !== '0'
+    selection.selectNode([0])
+    selection.selectNode([2], { shift: true, isExpanded })
+    // Folder 1 is collapsed: only folders 1-3 and Sub 3 are visible/selectable
+    expect(selection.getSelectedCount()).toBe(3)
+    expect(selection.isSelected([0, 0])).toBe(false)
+    expect(selection.isSelected([0, 1])).toBe(false)
+    expect(selection.isSelected([1])).toBe(true)
+    expect(selection.isSelected([2])).toBe(true)
+  })
+
+  it('should exclude collapsed children from select all', () => {
+    selection.setBins(mockBins)
+    const isExpanded = (path: number[]) => path.join('-') !== '2'
+    selection.selectAll(mockBins, isExpanded)
+    // Folder 3 is collapsed: 3 folders + Sub 1 + Sub 2 are selected
+    expect(selection.getSelectedCount()).toBe(5)
+    expect(selection.isSelected([2, 0])).toBe(false)
+  })
 })

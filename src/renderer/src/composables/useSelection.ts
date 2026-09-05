@@ -6,6 +6,8 @@ export interface SelectionState {
   lastSelectedPath: string | null
 }
 
+type IsExpandedFn = (path: number[]) => boolean
+
 export function useSelection() {
   const selectedPaths = ref<Set<string>>(new Set())
   const lastSelectedPath = ref<string | null>(null)
@@ -23,13 +25,13 @@ export function useSelection() {
     return selectedPaths.value.has(pathToKey(path))
   }
 
-  function selectNode(path: number[], options?: { ctrl?: boolean; shift?: boolean }) {
+  function selectNode(path: number[], options?: { ctrl?: boolean; shift?: boolean; isExpanded?: IsExpandedFn }) {
     const key = pathToKey(path)
 
     if (options?.shift && lastSelectedPath.value) {
       // Range selection
       const lastPath = keyToPath(lastSelectedPath.value)
-      const rangePaths = getRangePaths(lastPath, path)
+      const rangePaths = getRangePaths(lastPath, path, options.isExpanded)
       rangePaths.forEach(p => selectedPaths.value.add(pathToKey(p)))
     } else if (options?.ctrl) {
       // Toggle selection
@@ -47,9 +49,9 @@ export function useSelection() {
     lastSelectedPath.value = key
   }
 
-  function selectAll(bins: BinNode[]) {
+  function selectAll(bins: BinNode[], isExpanded?: IsExpandedFn) {
     const allPaths: number[][] = []
-    collectAllPaths(bins, [], allPaths)
+    collectAllPaths(bins, [], allPaths, isExpanded)
     selectedPaths.value = new Set(allPaths.map(pathToKey))
   }
 
@@ -70,20 +72,20 @@ export function useSelection() {
     return Array.from(selectedPaths.value).map(keyToPath)
   }
 
-  function collectAllPaths(nodes: BinNode[], currentPath: number[], result: number[][]) {
+  function collectAllPaths(nodes: BinNode[], currentPath: number[], result: number[][], isExpanded?: IsExpandedFn) {
     nodes.forEach((node, index) => {
       const path = [...currentPath, index]
       result.push(path)
-      if (node.children.length > 0) {
-        collectAllPaths(node.children, path, result)
+      if (node.children.length > 0 && (!isExpanded || isExpanded(path))) {
+        collectAllPaths(node.children, path, result, isExpanded)
       }
     })
   }
 
-  function getRangePaths(startPath: number[], endPath: number[]): number[][] {
+  function getRangePaths(startPath: number[], endPath: number[], isExpanded?: IsExpandedFn): number[][] {
     // Get all visible paths in order
     const allPaths: number[][] = []
-    collectAllPaths(bins.value, [], allPaths)
+    collectAllPaths(bins.value, [], allPaths, isExpanded)
     
     // Find indices of start and end paths
     const startKey = pathToKey(startPath)

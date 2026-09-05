@@ -1,11 +1,15 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
+  ApplyTimelinePlanRequest,
   BinNode,
+  CreateMaterialBinsRequest,
   FileOperationResult,
+  MaterialTemplatesData,
   ProjectCreateRequest,
   ProjectGenerateResult,
   ProjectTemplatesData,
   ResolveStatus,
+  ResolveTimelineInfo,
   TemplatesData,
 } from '../shared/types.js'
 
@@ -25,10 +29,21 @@ try {
       load: (): Promise<TemplatesData> => ipcRenderer.invoke('templates:load'),
       save: (data: TemplatesData): Promise<boolean> => ipcRenderer.invoke('templates:save', toPlainIpcPayload(data)),
     },
+    materialTemplates: {
+      load: (): Promise<MaterialTemplatesData> => ipcRenderer.invoke('material-templates:load'),
+      save: (data: MaterialTemplatesData): Promise<boolean> =>
+        ipcRenderer.invoke('material-templates:save', toPlainIpcPayload(data)),
+    },
     resolve: {
       apply: (templateName: string, bins: BinNode[]): Promise<{ success: boolean; error?: string }> =>
         ipcRenderer.invoke('resolve:apply', templateName, toPlainIpcPayload(bins)),
       checkStatus: (): Promise<ResolveStatus> => ipcRenderer.invoke('resolve:check-status'),
+      createMaterialBins: (request: CreateMaterialBinsRequest): Promise<{ success: boolean; error?: string }> =>
+        ipcRenderer.invoke('resolve:create-material-bins', toPlainIpcPayload(request)),
+      getCurrentTimelineInfo: (): Promise<ResolveTimelineInfo> =>
+        ipcRenderer.invoke('resolve:get-current-timeline-info'),
+      applyMaterialPlanMarkers: (request: ApplyTimelinePlanRequest): Promise<{ success: boolean; error?: string }> =>
+        ipcRenderer.invoke('resolve:apply-material-plan-markers', toPlainIpcPayload(request)),
     },
     fs: {
       readFolder: (folderPath: string): Promise<BinNode[]> => ipcRenderer.invoke('fs:read-folder', folderPath),
@@ -58,9 +73,16 @@ declare global {
         load: () => Promise<TemplatesData>
         save: (data: TemplatesData) => Promise<boolean>
       }
+      materialTemplates: {
+        load: () => Promise<MaterialTemplatesData>
+        save: (data: MaterialTemplatesData) => Promise<boolean>
+      }
       resolve: {
         apply: (templateName: string, bins: BinNode[]) => Promise<{ success: boolean; error?: string }>
         checkStatus: () => Promise<ResolveStatus>
+        createMaterialBins: (request: CreateMaterialBinsRequest) => Promise<{ success: boolean; error?: string }>
+        getCurrentTimelineInfo: () => Promise<ResolveTimelineInfo>
+        applyMaterialPlanMarkers: (request: ApplyTimelinePlanRequest) => Promise<{ success: boolean; error?: string }>
       }
       fs: {
         readFolder: (folderPath: string) => Promise<BinNode[]>

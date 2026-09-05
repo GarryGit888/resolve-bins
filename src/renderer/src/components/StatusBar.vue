@@ -9,6 +9,9 @@ const props = defineProps<{
   hasTemplate: boolean
   isApplying: boolean
   applyResult: { success: boolean; message: string } | null
+  actionLabel?: string
+  actionEnabled?: boolean
+  showAction?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -33,6 +36,14 @@ function getStatusText() {
 }
 
 const canApply = () => {
+  if (props.showAction === false) {
+    return false
+  }
+
+  if (typeof props.actionEnabled === 'boolean') {
+    return props.actionEnabled && !props.isApplying
+  }
+
   return props.hasTemplate && props.status.connected && !!props.status.projectName && !props.isApplying
 }
 </script>
@@ -40,10 +51,10 @@ const canApply = () => {
 <template>
   <div class="h-14 bg-app-dark border-t border-app-border flex items-center justify-between px-4 flex-shrink-0">
     <!-- Status -->
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-3 min-w-0 flex-1">
       <button
         @click="emit('refresh')"
-        class="flex items-center gap-2.5 hover:opacity-80 transition-opacity no-drag"
+        class="flex items-center gap-2.5 hover:opacity-80 transition-opacity no-drag flex-shrink-0"
         :title="t('status.refresh')"
       >
         <div class="relative flex items-center justify-center w-4 h-4">
@@ -53,7 +64,7 @@ const canApply = () => {
             class="absolute w-2.5 h-2.5 rounded-full bg-app-success animate-ping opacity-50"
           ></div>
         </div>
-        <span class="text-xs text-app-muted">{{ getStatusText() }}</span>
+        <span class="text-xs text-app-muted max-w-[260px] truncate">{{ getStatusText() }}</span>
       </button>
 
       <!-- Apply Result -->
@@ -67,25 +78,27 @@ const canApply = () => {
       >
         <div
           v-if="applyResult"
-          class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
+          class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs min-w-0 max-w-[52vw]"
           :class="applyResult.success ? 'bg-app-success/20 text-app-success' : 'bg-app-error/20 text-app-error'"
+          :title="applyResult.message"
         >
-          <svg v-if="applyResult.success" width="12" height="12" viewBox="0 0 12 12" fill="none">
+          <svg v-if="applyResult.success" width="12" height="12" viewBox="0 0 12 12" fill="none" class="flex-shrink-0">
             <path d="M2 6l3 3 5-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <svg v-else width="12" height="12" viewBox="0 0 12 12" fill="none">
+          <svg v-else width="12" height="12" viewBox="0 0 12 12" fill="none" class="flex-shrink-0">
             <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
           </svg>
-          {{ applyResult.message }}
+          <span class="truncate">{{ applyResult.message }}</span>
         </div>
       </Transition>
     </div>
 
     <!-- Apply Button -->
     <button
+      v-if="showAction !== false"
       @click="emit('apply')"
       :disabled="!canApply()"
-      class="no-drag relative px-5 py-2.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-30 disabled:cursor-not-allowed overflow-hidden"
+      class="no-drag relative flex-shrink-0 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-30 disabled:cursor-not-allowed overflow-hidden"
       :class="canApply()
         ? 'bg-gradient-to-r from-app-orange to-app-orange-dark text-white hover:shadow-lg hover:shadow-app-orange/20 active:scale-95'
         : 'bg-app-gray text-app-muted'"
@@ -105,7 +118,7 @@ const canApply = () => {
           <path d="M13 1L1 7.5l4.5 2L13 1z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
           <path d="M5.5 9.5L5.5 13 13 1z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
         </svg>
-        {{ t('status.apply') }}
+        {{ actionLabel || t('status.apply') }}
       </span>
     </button>
   </div>
