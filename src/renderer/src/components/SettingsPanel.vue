@@ -3,20 +3,24 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from '../i18n'
 import { createDefaultProjectConfig, hydrateProjectConfig } from '../project-defaults'
 import { duplicateParameter, validateProjectConfig } from '../project-settings'
-import type { ProjectTemplatesData, ProjectVariable, ProjectVariableType } from '@shared/types'
+import type { ProjectTemplatesData, ProjectVariable, ProjectVariableType, ThemeAccent } from '@shared/types'
 
 const { t } = useI18n()
 
 const props = defineProps<{
   config: ProjectTemplatesData
+  accent: ThemeAccent
+  themeMode: 'dark' | 'light'
 }>()
 
 const emit = defineEmits<{
   close: []
   update: [config: ProjectTemplatesData]
+  setAccent: [accent: ThemeAccent]
+  setThemeMode: [mode: 'dark' | 'light']
 }>()
 
-const activeTab = ref<'parameters' | 'general'>('parameters')
+const activeTab = ref<'parameters' | 'general' | 'appearance'>('parameters')
 const draft = ref<ProjectTemplatesData>(hydrateProjectConfig(props.config, t))
 const selectedParamId = ref<string | null>(null)
 const actionMessage = ref<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null)
@@ -103,9 +107,16 @@ function selectedParameter(): ProjectVariable | null {
   return draft.value.parameters.find((parameter) => parameter.id === selectedParamId.value) ?? null
 }
 
-function setActiveTab(tab: 'parameters' | 'general') {
+function setActiveTab(tab: 'parameters' | 'general' | 'appearance') {
   activeTab.value = tab
 }
+
+const accentOptions = computed(() => [
+  { value: 'orange' as ThemeAccent, label: t('appearance.accentOrange'), main: '#FF9F43', deep: '#E8872A', soft: '#FFDDB8' },
+  { value: 'purple' as ThemeAccent, label: t('appearance.accentPurple'), main: '#A78BFA', deep: '#8B5CF6', soft: '#DDD3FE' },
+  { value: 'blue' as ThemeAccent, label: t('appearance.accentBlue'), main: '#60A5FA', deep: '#3B82F6', soft: '#C7DBFD' },
+  { value: 'green' as ThemeAccent, label: t('appearance.accentGreen'), main: '#34D399', deep: '#10B981', soft: '#B7F2DD' },
+])
 
 function toggleGeneralFlag(key: GeneralBooleanKey) {
   draft.value.general[key] = !draft.value.general[key]
@@ -362,6 +373,16 @@ function normalizeParameterType(parameter: ProjectVariable) {
         >
           <span class="settings-tab-label">{{ t('projects.settings.general') }}</span>
         </button>
+        <button
+          @click="setActiveTab('appearance')"
+          type="button"
+          class="settings-tab-button settings-pressable px-3 py-2.5 text-xs font-medium border-b-2"
+          :class="activeTab === 'appearance'
+            ? 'is-current border-app-orange'
+            : 'text-app-muted border-transparent hover:text-app-text'"
+        >
+          <span class="settings-tab-label">{{ t('appearance.title') }}</span>
+        </button>
       </div>
     </div>
 
@@ -434,7 +455,7 @@ function normalizeParameterType(parameter: ProjectVariable) {
                     selectedParamId === parameter.id
                       ? rowHasIssue(parameter.id)
                         ? 'ring-1 ring-app-error/50 bg-app-error/8 shadow-[inset_0_0_0_1px_rgba(255,95,95,0.18)]'
-                        : 'ring-1 ring-app-orange/50 bg-app-orange/5 shadow-[inset_0_0_0_1px_rgba(255,156,32,0.16)]'
+                        : 'ring-1 ring-app-orange/50 bg-app-orange/5 shadow-[inset_0_0_0_1px_rgb(var(--app-orange)/0.16)]'
                       : rowHasIssue(parameter.id)
                         ? 'bg-app-error/6 hover:bg-app-error/10'
                         : 'hover:bg-app-gray/40',
@@ -597,7 +618,7 @@ function normalizeParameterType(parameter: ProjectVariable) {
         </div>
       </template>
 
-      <template v-else>
+      <template v-else-if="activeTab === 'general'">
         <div class="flex-1 min-h-0 overflow-auto p-4">
           <div class="max-w-3xl space-y-4">
             <div>
@@ -735,6 +756,84 @@ function normalizeParameterType(parameter: ProjectVariable) {
                 <p class="text-[11px]" :class="hasIssue('general', 'separator') ? 'text-app-error' : 'text-app-muted'">
                   {{ hasIssue('general', 'separator') ? t('projects.settings.validationSeparator') : t('projects.settings.separatorHint') }}
                 </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="flex-1 min-h-0 overflow-auto p-4">
+          <div class="max-w-2xl space-y-4">
+            <div>
+              <p class="text-sm text-app-text">{{ t('appearance.title') }}</p>
+              <p class="mt-1 text-[11px] text-app-muted">{{ t('appearance.appearanceHint') }}</p>
+            </div>
+
+            <div class="rounded-xl border border-app-border bg-app-dark/40 p-4 space-y-3">
+              <p class="text-sm text-app-text">{{ t('appearance.themeMode') }}</p>
+              <div class="inline-flex rounded-lg border border-app-border overflow-hidden">
+                <button
+                  type="button"
+                  @click="emit('setThemeMode', 'dark')"
+                  class="flex items-center gap-1.5 px-4 py-2 text-xs transition-all active:scale-95"
+                  :class="props.themeMode === 'dark'
+                    ? 'bg-app-gray text-app-text'
+                    : 'text-app-muted hover:text-app-text'"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                    <path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  </svg>
+                  {{ t('appearance.dark') }}
+                </button>
+                <button
+                  type="button"
+                  @click="emit('setThemeMode', 'light')"
+                  class="flex items-center gap-1.5 px-4 py-2 text-xs transition-all active:scale-95 border-l border-app-border"
+                  :class="props.themeMode === 'light'
+                    ? 'bg-app-gray text-app-text'
+                    : 'text-app-muted hover:text-app-text'"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                  {{ t('appearance.light') }}
+                </button>
+              </div>
+            </div>
+
+            <div class="rounded-xl border border-app-border bg-app-dark/40 p-4 space-y-3">
+              <div>
+                <p class="text-sm text-app-text">{{ t('appearance.accentColor') }}</p>
+                <p class="mt-1 text-[11px] text-app-muted">{{ t('appearance.accentHint') }}</p>
+              </div>
+
+              <div class="flex flex-wrap gap-3">
+                <button
+                  v-for="option in accentOptions"
+                  :key="option.value"
+                  type="button"
+                  @click="emit('setAccent', option.value)"
+                  class="group flex flex-col items-center gap-1.5 transition-transform hover:scale-[1.04] active:scale-95"
+                >
+                  <span
+                    class="block w-[72px] h-11 rounded-lg overflow-hidden flex border transition-shadow"
+                    :class="props.accent === option.value
+                      ? 'ring-2 ring-app-orange ring-offset-2 ring-offset-app-dark'
+                      : 'border-app-border group-hover:border-app-muted/50'"
+                  >
+                    <span class="w-1/4 h-full flex items-center justify-center" :style="{ backgroundColor: '#141518' }">
+                      <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: option.main }"></span>
+                    </span>
+                    <span class="w-[34%] h-full" :style="{ backgroundColor: option.main }"></span>
+                    <span class="w-[22%] h-full" :style="{ backgroundColor: option.deep }"></span>
+                    <span class="flex-1 h-full" :style="{ backgroundColor: option.soft }"></span>
+                  </span>
+                  <span class="text-[11px]" :class="props.accent === option.value ? 'text-app-text font-medium' : 'text-app-muted'">
+                    {{ option.label }}
+                  </span>
+                </button>
               </div>
             </div>
           </div>

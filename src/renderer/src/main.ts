@@ -76,6 +76,9 @@ async function exportJsonFile(filename: string, payload: unknown): Promise<FileO
 
 if (!window.electronAPI) {
   window.electronAPI = {
+    window: {
+      setAlwaysOnTop: async () => false,
+    },
     templates: {
       load: async () => readJson<TemplatesData>(browserStorageKeys.templates, {}),
       save: async (data: TemplatesData) => {

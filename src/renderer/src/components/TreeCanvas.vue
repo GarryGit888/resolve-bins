@@ -450,6 +450,11 @@ function handleKeyDown(event: KeyboardEvent) {
     return
   }
 
+  // Skip while a modal dialog is open (delete confirmation, shortcuts help, ...)
+  if (document.body.hasAttribute('data-modal-open')) {
+    return
+  }
+
   if (isMeta && !event.shiftKey && event.key.toLowerCase() === 'z') {
     event.preventDefault()
     undo()
@@ -820,6 +825,31 @@ function changeNodeColor(path: number[], color: string | null) {
         </span>
       </div>
       <div v-if="templateName" class="flex items-center gap-1.5 flex-shrink-0">
+        <!-- Undo / Redo -->
+        <div class="flex items-center gap-0.5 mr-0.5">
+          <button
+            @click="undo"
+            :disabled="undoStack.length === 0"
+            class="no-drag w-7 h-7 flex items-center justify-center rounded-md bg-app-gray hover:bg-app-border text-app-muted hover:text-app-text transition-all active:scale-90 disabled:opacity-30 disabled:cursor-not-allowed"
+            :title="t('tree.undo')"
+          >
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+              <path d="M5 2.5L1.5 6L5 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M1.5 6H8.5a3.5 3.5 0 013.5 3.5V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button
+            @click="redo"
+            :disabled="redoStack.length === 0"
+            class="no-drag w-7 h-7 flex items-center justify-center rounded-md bg-app-gray hover:bg-app-border text-app-muted hover:text-app-text transition-all active:scale-90 disabled:opacity-30 disabled:cursor-not-allowed"
+            :title="t('tree.redo')"
+          >
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+              <path d="M9 2.5L12.5 6L9 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12.5 6H5.5A3.5 3.5 0 002 9.5V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
         <!-- Prefix Rules Button -->
         <div class="relative">
           <button
@@ -1027,8 +1057,12 @@ function changeNodeColor(path: number[], color: string | null) {
     <!-- Tree -->
     <div class="flex-1 overflow-auto p-4">
       <div v-if="bins.length === 0" class="flex items-center justify-center h-full">
-        <div class="text-center">
-          <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-app-gray/50 flex items-center justify-center">
+        <button
+          @click="templateName && addRootBin()"
+          class="group text-center cursor-pointer transition-all hover:scale-[1.03] active:scale-[0.98] disabled:cursor-default disabled:hover:scale-100"
+          :disabled="!templateName"
+        >
+          <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-app-gray/50 flex items-center justify-center transition-colors group-hover:bg-app-gray">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" class="text-app-muted">
               <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -1036,10 +1070,10 @@ function changeNodeColor(path: number[], color: string | null) {
           <p class="text-sm text-app-muted mb-1">
             {{ templateName ? t('tree.empty') : t('tree.noSelection') }}
           </p>
-          <p v-if="templateName" class="text-xs text-app-muted/60">
+          <p v-if="templateName" class="text-xs text-app-muted/60 group-hover:text-app-muted transition-colors">
             {{ t('tree.hint') }}
           </p>
-        </div>
+        </button>
       </div>
 
       <div v-else class="space-y-0.5" @click="handleCanvasClick">

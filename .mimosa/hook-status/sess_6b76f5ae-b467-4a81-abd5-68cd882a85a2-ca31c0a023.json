@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-09-06T16:29:18.201Z",
+  "sessionId": "sess_6b76f5ae-b467-4a81-abd5-68cd882a85a2",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "src/renderer/src/App.vue",
+  "outcome": "clear",
+  "coverage": "complete",
+  "findingCount": 0,
+  "durationMs": 3,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

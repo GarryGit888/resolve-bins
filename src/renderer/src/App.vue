@@ -22,10 +22,13 @@ import type {
   ResolveStatus,
   ResolveTimelineInfo,
   TemplatesData,
+  ThemeAccent,
 } from '@shared/types'
 
 const { locale, t, setLocale } = useI18n()
 type ThemeMode = 'dark' | 'light'
+
+const ACCENT_VALUES: ThemeAccent[] = ['orange', 'purple', 'blue', 'green']
 
 const templates = ref<TemplatesData>({})
 const selectedTemplate = ref<string | null>(null)
@@ -53,6 +56,8 @@ const isSettingsMode = ref(false)
 const isMaterialMode = ref(false)
 const currentUser = ref('')
 const theme = ref<ThemeMode>('dark')
+const accent = ref<ThemeAccent>('orange')
+const isAlwaysOnTop = ref(false)
 const showShortcutsHelp = ref(false)
 const materialPlanningViewRef = ref<InstanceType<typeof MaterialPlanningView> | null>(null)
 const statusAction = ref<{ label: string; enabled: boolean; visible: boolean }>({
@@ -68,6 +73,8 @@ let timelineInfoIntervalId: number | null = null
 let autoSaveIntervalId: number | null = null
 let applyResultTimerId: number | null = null
 let blurHandler: (() => void) | null = null
+let visibilityHandler: (() => void) | null = null
+let beforeUnloadHandler: (() => void) | null = null
 const templatePersistence = createDebouncedPersistence(async () => {
   await window.electronAPI.templates.save(
     withCommittedTemplateSelection(templates.value, selectedTemplate.value, selectedBins.value),
@@ -183,6 +190,17 @@ function toggleTheme() {
   applyTheme(theme.value === 'dark' ? 'light' : 'dark')
 }
 
+async function toggleAlwaysOnTop() {
+  const nextValue = await window.electronAPI.window.setAlwaysOnTop(!isAlwaysOnTop.value)
+  isAlwaysOnTop.value = nextValue
+}
+
+function applyAccent(nextAccent: ThemeAccent) {
+  accent.value = nextAccent
+  document.documentElement.setAttribute('data-accent', nextAccent)
+  localStorage.setItem('resolve-bins.accent', nextAccent)
+}
+
 function onActivateProject() {
   isProjectMode.value = true
   isSettingsMode.value = false
@@ -212,8 +230,22 @@ function onCloseSettings() {
   isSettingsMode.value = false
 }
 
+function isModalOpen(): boolean {
+  return document.body.hasAttribute('data-modal-open')
+}
+
+function setShortcutsHelpOpen(next: boolean) {
+  showShortcutsHelp.value = next
+  if (next) {
+    document.body.setAttribute('data-modal-open', 'true')
+  } else {
+    document.body.removeAttribute('data-modal-open')
+  }
+}
+
 function handleGlobalKeyDown(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+    if (isModalOpen()) return
     event.preventDefault()
     onOpenSettings()
     return
@@ -223,13 +255,18 @@ function handleGlobalKeyDown(event: KeyboardEvent) {
   const isTyping = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
 
   if (event.key === '?' && !isTyping) {
-    event.preventDefault()
-    showShortcutsHelp.value = !showShortcutsHelp.value
+    if (showShortcutsHelp.value) {
+      event.preventDefault()
+      setShortcutsHelpOpen(false)
+    } else if (!isModalOpen()) {
+      event.preventDefault()
+      setShortcutsHelpOpen(true)
+    }
     return
   }
 
   if (event.key === 'Escape' && showShortcutsHelp.value) {
-    showShortcutsHelp.value = false
+    setShortcutsHelpOpen(false)
   }
 }
 
@@ -485,6 +522,7 @@ function onMaterialPrimaryActionState(state: { enabled: boolean; label: string }
 }
 
 async function onApply() {
+  if (isApplying.value) return
   if (!selectedTemplate.value || selectedBins.value.length === 0) return
 
   isApplying.value = true
@@ -567,6 +605,9 @@ onMounted(() => {
     : 'dark'
   applyTheme(preferredTheme)
 
+  const savedAccent = localStorage.getItem('resolve-bins.accent')
+  applyAccent(ACCENT_VALUES.includes(savedAccent as ThemeAccent) ? (savedAccent as ThemeAccent) : 'orange')
+
   void loadTemplates()
   void loadMaterialTemplates()
   void loadProjectConfig()
@@ -591,6 +632,21 @@ onMounted(() => {
   }
   window.addEventListener('blur', blurHandler)
   window.addEventListener('keydown', handleGlobalKeyDown)
+
+  // Best-effort persistence right before the window goes away or is hidden,
+  // so edits inside the debounce window are not lost on quit.
+  visibilityHandler = () => {
+    if (document.hidden) {
+      void flushTemplates()
+      void flushMaterialTemplates()
+    }
+  }
+  beforeUnloadHandler = () => {
+    void flushTemplates()
+    void flushMaterialTemplates()
+  }
+  document.addEventListener('visibilitychange', visibilityHandler)
+  window.addEventListener('beforeunload', beforeUnloadHandler)
 
   autoSaveIntervalId = window.setInterval(() => {
     void flushTemplates()
@@ -655,6 +711,16 @@ onUnmounted(() => {
     blurHandler = null
   }
   window.removeEventListener('keydown', handleGlobalKeyDown)
+
+  if (visibilityHandler) {
+    document.removeEventListener('visibilitychange', visibilityHandler)
+    visibilityHandler = null
+  }
+  if (beforeUnloadHandler) {
+    window.removeEventListener('beforeunload', beforeUnloadHandler)
+    beforeUnloadHandler = null
+  }
+  document.body.removeAttribute('data-modal-open')
 })
 </script>
 
@@ -666,7 +732,7 @@ onUnmounted(() => {
       <div class="flex-1"></div>
       <div class="flex items-center gap-3 pr-4 flex-shrink-0">
         <button
-          @click="showShortcutsHelp = true"
+          @click="setShortcutsHelpOpen(true)"
           class="no-drag w-7 h-7 flex items-center justify-center text-app-muted hover:text-app-text bg-app-gray hover:bg-app-gray/80 rounded transition-all active:scale-90"
           :title="t('shortcutsHelp.help')"
         >
@@ -686,6 +752,18 @@ onUnmounted(() => {
           </svg>
           <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none">
             <path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button
+          @click="toggleAlwaysOnTop"
+          class="no-drag w-7 h-7 flex items-center justify-center rounded transition-all active:scale-90"
+          :class="isAlwaysOnTop ? 'text-app-accent bg-app-accent/15' : 'text-app-muted hover:text-app-text bg-app-gray hover:bg-app-gray/80'"
+          :title="isAlwaysOnTop ? (locale === 'en' ? 'Disable Always on Top' : '取消窗口置顶') : (locale === 'en' ? 'Always on Top' : '窗口置顶')"
+          :aria-pressed="isAlwaysOnTop"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M8 3h8l-1 5 3 3v2H6v-2l3-3-1-5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M12 13v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
         </button>
         <button
@@ -718,14 +796,32 @@ onUnmounted(() => {
           @activate-material="onActivateMaterial"
           @open-settings="onOpenSettings"
         />
+
+        <!-- Template list lives in the sidebar (templates mode only) -->
+        <div v-if="!isProjectMode && !isSettingsMode && !isMaterialMode" class="flex-1 min-h-0 flex flex-col">
+          <TemplateList
+            :templates="templates"
+            :selected="selectedTemplate"
+            @select="onSelectTemplate"
+            @create="onCreateTemplate"
+            @delete="onDeleteTemplate"
+            @rename="onRenameTemplate"
+            @create-from-preset="onCreateFromPreset"
+            @import-folder="onImportFolder"
+          />
+        </div>
       </div>
 
       <!-- Right Content -->
       <SettingsPanel
         v-if="isSettingsMode"
         :config="projectConfig"
+        :accent="accent"
+        :theme-mode="theme"
         @update="onUpdateProjectConfig"
         @close="onCloseSettings"
+        @set-accent="applyAccent"
+        @set-theme-mode="applyTheme"
       />
       <MaterialPlanningView
         v-else-if="isMaterialMode"
@@ -759,18 +855,6 @@ onUnmounted(() => {
       />
       <div v-else class="flex-1 min-h-0">
         <div class="h-full flex">
-          <div class="w-64 flex-shrink-0 bg-app-dark border-r border-app-border flex flex-col">
-            <TemplateList
-              :templates="templates"
-              :selected="selectedTemplate"
-              @select="onSelectTemplate"
-              @create="onCreateTemplate"
-              @delete="onDeleteTemplate"
-              @rename="onRenameTemplate"
-              @create-from-preset="onCreateFromPreset"
-              @import-folder="onImportFolder"
-            />
-          </div>
           <TreeCanvas
             :bins="selectedBins"
             :template-name="selectedTemplate"
@@ -799,7 +883,7 @@ onUnmounted(() => {
         <div
           v-if="showShortcutsHelp"
           class="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6"
-          @click.self="showShortcutsHelp = false"
+          @click.self="setShortcutsHelpOpen(false)"
         >
           <div class="app-flyout w-full max-w-xl border border-app-border rounded-2xl bg-app-dark shadow-2xl overflow-hidden">
             <div class="px-5 py-3.5 border-b border-app-border flex items-center justify-between">
@@ -811,7 +895,7 @@ onUnmounted(() => {
                 <h2 class="text-sm font-semibold text-app-text">{{ t('shortcutsHelp.title') }}</h2>
               </div>
               <button
-                @click="showShortcutsHelp = false"
+                @click="setShortcutsHelpOpen(false)"
                 class="w-6 h-6 flex items-center justify-center rounded-md text-app-muted hover:text-app-text hover:bg-app-gray transition-colors"
                 :title="t('shortcutsHelp.close')"
               >

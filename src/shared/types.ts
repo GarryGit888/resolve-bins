@@ -14,6 +14,8 @@ export interface TemplatesData {
   [key: string]: BinNode[]
 }
 
+export type ThemeAccent = 'orange' | 'purple' | 'blue' | 'green'
+
 export interface ResolveStatus {
   connected: boolean
   projectName: string | null

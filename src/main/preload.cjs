@@ -9,6 +9,9 @@ function toPlainIpcPayload(value) {
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  window: {
+    setAlwaysOnTop: (enabled) => ipcRenderer.invoke('window:set-always-on-top', Boolean(enabled)),
+  },
   templates: {
     load: () => ipcRenderer.invoke('templates:load'),
     save: (data) => ipcRenderer.invoke('templates:save', toPlainIpcPayload(data)),

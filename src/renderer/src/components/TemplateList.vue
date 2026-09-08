@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from '../i18n'
 import type { BinNode, MaterialTemplateNode, MaterialTemplatesData, TemplatesData } from '@shared/types'
 
@@ -205,8 +205,57 @@ function cancelRename() {
 }
 
 function handleDelete(name: string) {
-  if (confirm(t('templates.deleteConfirm', { name }))) {
+  pendingDelete.value = name
+}
+
+const pendingDelete = ref<string | null>(null)
+const cancelDeleteBtn = ref<HTMLButtonElement | null>(null)
+
+function confirmDelete() {
+  const name = pendingDelete.value
+  pendingDelete.value = null
+  if (name) {
     emit('delete', name)
+  }
+}
+
+function cancelDelete() {
+  pendingDelete.value = null
+}
+
+watch(pendingDelete, (value) => {
+  if (value) {
+    document.body.setAttribute('data-modal-open', 'true')
+    nextTick(() => cancelDeleteBtn.value?.focus())
+  } else {
+    document.body.removeAttribute('data-modal-open')
+  }
+})
+
+onBeforeUnmount(() => {
+  document.body.removeAttribute('data-modal-open')
+})
+
+// Enter must not commit while an IME composition is active (typing Chinese/Japanese)
+function isImeComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229
+}
+
+function onCreateInputKeydown(event: KeyboardEvent) {
+  if (isImeComposing(event)) return
+  if (event.key === 'Enter') {
+    confirmCreate()
+  } else if (event.key === 'Escape') {
+    cancelCreate()
+  }
+}
+
+function onRenameInputKeydown(event: KeyboardEvent) {
+  if (isImeComposing(event)) return
+  if (event.key === 'Enter') {
+    confirmRename()
+  } else if (event.key === 'Escape') {
+    cancelRename()
   }
 }
 
@@ -382,8 +431,7 @@ const templateNames = () => Object.keys(props.templates)
           <input
             id="new-template-input"
             v-model="newTemplateName"
-            @keydown.enter="confirmCreate"
-            @keydown.escape="cancelCreate"
+            @keydown="onCreateInputKeydown"
             @blur="confirmCreate"
             @input="createError = ''"
             :placeholder="t(`${keyPrefix}.placeholder`)"
@@ -424,8 +472,7 @@ const templateNames = () => Object.keys(props.templates)
             v-if="editingName === name"
             id="edit-template-input"
             v-model="editValue"
-            @keydown.enter="confirmRename"
-            @keydown.escape="cancelRename"
+            @keydown="onRenameInputKeydown"
             @blur="confirmRename"
             class="w-full bg-app-gray text-app-text text-sm px-2 py-0.5 rounded border border-app-orange outline-none"
             @click.stop
@@ -466,5 +513,52 @@ const templateNames = () => Object.keys(props.templates)
         {{ t(`${keyPrefix}.count`, { count: templateNames().length, s: templateNames().length !== 1 ? 's' : '' }) }}
       </p>
     </div>
+
+    <!-- Delete Confirmation Dialog -->
+    <Teleport to="body">
+      <Transition name="overlay-spring">
+        <div
+          v-if="pendingDelete"
+          class="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6"
+          @click.self="cancelDelete"
+          @keydown.escape.prevent="cancelDelete"
+        >
+          <div class="app-flyout w-full max-w-sm border border-app-border rounded-2xl bg-app-dark overflow-hidden">
+            <div class="p-5">
+              <div class="flex items-start gap-3">
+                <div class="w-9 h-9 rounded-xl bg-app-error/15 text-app-error flex items-center justify-center flex-shrink-0">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M2 4h12M5.5 4V2.5h5V4M4 4l0.7 9a1 1 0 001 0.9h4.6a1 1 0 001-0.9L12 4M6.5 7v3.5M9.5 7v3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <h3 class="text-sm font-semibold text-app-text leading-5">
+                    {{ t(`${keyPrefix}.deleteConfirm`, { name: pendingDelete }) }}
+                  </h3>
+                  <p class="mt-1.5 text-xs text-app-muted break-all">{{ pendingDelete }}</p>
+                </div>
+              </div>
+            </div>
+            <div class="px-5 py-3.5 border-t border-app-border bg-app-gray/20 flex justify-end gap-2">
+              <button
+                ref="cancelDeleteBtn"
+                type="button"
+                @click="cancelDelete"
+                class="no-drag px-3.5 py-2 text-xs rounded-lg bg-app-gray hover:bg-app-border text-app-text transition-all active:scale-95"
+              >
+                {{ t('common.cancel') }}
+              </button>
+              <button
+                type="button"
+                @click="confirmDelete"
+                class="no-drag px-3.5 py-2 text-xs font-semibold rounded-lg bg-app-error text-white hover:brightness-110 transition-all active:scale-95"
+              >
+                {{ t(`${keyPrefix}.delete`) }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

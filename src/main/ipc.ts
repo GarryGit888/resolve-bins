@@ -1,4 +1,4 @@
-import { ipcMain, app, dialog, shell } from 'electron'
+import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import fs from 'fs/promises'
 import fsSync from 'fs'
 import os from 'os'
@@ -523,6 +523,16 @@ export function setupIPC() {
 
   ipcMain.handle('templates:load', async () => {
     return await loadTemplates()
+  })
+
+  ipcMain.handle('window:set-always-on-top', (event, enabled: boolean) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed()) {
+      return false
+    }
+
+    window.setAlwaysOnTop(Boolean(enabled))
+    return window.isAlwaysOnTop()
   })
 
   ipcMain.handle('templates:save', async (_, data: TemplatesData) => {

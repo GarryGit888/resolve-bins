@@ -89,6 +89,18 @@ function cancelRename() {
   isEditing.value = false
 }
 
+// Enter must not commit while an IME composition is active (typing Chinese/Japanese)
+function onEditKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    confirmRename(true)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelRename()
+  }
+}
+
 function toggleExpand() {
   if (props.node.children.length > 0) {
     emit('toggleExpand', props.path)
@@ -165,11 +177,6 @@ function handleChildDragStart(e: MouseEvent, path: number[], node: BinNode) {
   emit('dragStart', e, path, node)
 }
 
-function isSamePathArray(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false
-  return a.every((v, i) => v === b[i])
-}
-
 function isChildSelected(path: number[]): boolean {
   return props.selectedPaths?.has(path.join('-')) ?? false
 }
@@ -177,18 +184,15 @@ function isChildSelected(path: number[]): boolean {
 
 
 watch(() => props.pendingRenamePath, (newPath) => {
-  if (newPath && isSamePathArray(newPath, props.path)) {
+  if (newPath && isSamePath(newPath, props.path)) {
     nextTick(() => {
       startRename()
     })
   }
 }, { immediate: true })
 
-const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-
 // Height-measured spring animation for expand/collapse (replaces the janky max-height transition)
 function onChildrenBeforeEnter(el: Element) {
-  if (prefersReducedMotion.matches) return
   const container = el as HTMLElement
   container.style.height = '0px'
   container.style.opacity = '0'
@@ -196,14 +200,6 @@ function onChildrenBeforeEnter(el: Element) {
 
 function onChildrenEnter(el: Element, done: () => void) {
   const container = el as HTMLElement
-
-  if (prefersReducedMotion.matches) {
-    container.style.height = ''
-    container.style.opacity = ''
-    done()
-    return
-  }
-
   const targetHeight = container.scrollHeight
   const animation = container.animate(
     [
@@ -225,12 +221,6 @@ function onChildrenEnter(el: Element, done: () => void) {
 
 function onChildrenLeave(el: Element, done: () => void) {
   const container = el as HTMLElement
-
-  if (prefersReducedMotion.matches) {
-    done()
-    return
-  }
-
   const animation = container.animate(
     [
       { height: `${container.scrollHeight}px`, opacity: '1' },
@@ -316,8 +306,7 @@ function onChildrenLeave(el: Element, done: () => void) {
         v-if="isEditing"
         :id="`node-input-${path.join('-')}`"
         v-model="editValue"
-        @keydown.enter="confirmRename(true)"
-        @keydown.escape="cancelRename"
+        @keydown="onEditKeydown"
         @blur="confirmRename(false)"
         class="flex-1 min-w-0 bg-app-gray text-app-text text-sm px-2 py-1 rounded-md border border-app-orange outline-none"
         @click.stop

@@ -25,6 +25,10 @@ function toPlainIpcPayload<T>(value: T): T {
 
 try {
   contextBridge.exposeInMainWorld('electronAPI', {
+    window: {
+      setAlwaysOnTop: (enabled: boolean): Promise<boolean> =>
+        ipcRenderer.invoke('window:set-always-on-top', Boolean(enabled)),
+    },
     templates: {
       load: (): Promise<TemplatesData> => ipcRenderer.invoke('templates:load'),
       save: (data: TemplatesData): Promise<boolean> => ipcRenderer.invoke('templates:save', toPlainIpcPayload(data)),
@@ -69,6 +73,9 @@ try {
 declare global {
   interface Window {
     electronAPI: {
+      window: {
+        setAlwaysOnTop: (enabled: boolean) => Promise<boolean>
+      }
       templates: {
         load: () => Promise<TemplatesData>
         save: (data: TemplatesData) => Promise<boolean>
