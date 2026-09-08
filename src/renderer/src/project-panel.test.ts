@@ -261,5 +261,23 @@ describe('project panel helpers', () => {
       ProjectType: 'Event',
       User: 'browser-preview',
     })
+
+    expect(
+      mergeProjectFormValues(
+        { ProjectType: 'Commercial', User: 'typed-over-user' },
+        [
+          ...selectParameters.slice(0, 1),
+          {
+            ...selectParameters[1],
+            defaultValue: 'configured-user',
+          },
+        ],
+        createDefaultProjectGeneralSettings(),
+        'browser-preview',
+      ),
+    ).toEqual({
+      ProjectType: 'Commercial',
+      User: 'configured-user',
+    })
   })
 })
