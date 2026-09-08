@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from '../i18n'
 import {
-  buildProjectPathPreview,
+  buildProjectPathSegments,
+  getProjectNameFromSegments,
   getProjectValueIssues,
   getParameterOptions,
   mergeProjectFormValues,
@@ -17,15 +18,20 @@ const props = defineProps<{
   currentUser: string
   templates: TemplatesData
   selectedResolveTemplate: string | null
+  draftValues: Record<string, string>
+  draftOutputPath: string
 }>()
 
 const emit = defineEmits<{
   generate: [request: ProjectCreateRequest]
   selectResolveTemplate: [templateName: string]
+  updateDraft: [draft: { values: Record<string, string>; outputPath: string }]
 }>()
 
 const values = ref<Record<string, string>>({})
 const outputPath = ref('')
+const historyMenu = ref<{ parameterId: string; activeIndex: number } | null>(null)
+const editingLockedParameterId = ref<string | null>(null)
 
 const resolveTemplateNames = computed(() => Object.keys(props.templates))
 
@@ -61,16 +67,13 @@ const effectiveOutputPath = computed(() => {
   return outputPath.value
 })
 
-const previewPath = computed(() => {
-  return buildProjectPathPreview(
-    effectiveOutputPath.value,
+const previewProjectName = computed(() => {
+  return getProjectNameFromSegments(buildProjectPathSegments(
     props.config.parameters,
     values.value,
     props.config.general,
-  )
+  ))
 })
-
-const isPreviewRelative = computed(() => Boolean(previewPath.value) && !effectiveOutputPath.value)
 
 const templateFolderCount = computed(() => countBinNodes(selectedBins.value))
 
@@ -112,25 +115,45 @@ watch(
     props.config.parameters,
     props.config.general,
     props.config.lastOutputPath,
+    props.draftValues,
+    props.draftOutputPath,
   ] as const,
   () => {
-    values.value = mergeProjectFormValues(
-      values.value,
+    const nextValues = mergeProjectFormValues(
+      props.draftValues,
       props.config.parameters,
       props.config.general,
       props.currentUser,
     )
 
+    if (JSON.stringify(values.value) !== JSON.stringify(nextValues)) {
+      values.value = nextValues
+    }
+
     if (props.config.general.fixedOutputLocation) {
-      outputPath.value = props.config.general.fixedOutputPath
+      if (outputPath.value !== props.config.general.fixedOutputPath) {
+        outputPath.value = props.config.general.fixedOutputPath
+      }
       return
     }
 
-    if (!outputPath.value) {
-      outputPath.value = props.config.lastOutputPath || ''
+    const nextOutputPath = props.draftOutputPath || props.config.lastOutputPath || ''
+    if (outputPath.value !== nextOutputPath) {
+      outputPath.value = nextOutputPath
     }
   },
   { deep: true, immediate: true },
+)
+
+watch(
+  [values, outputPath],
+  ([nextValues, nextOutputPath]) => {
+    emit('updateDraft', {
+      values: { ...nextValues },
+      outputPath: nextOutputPath,
+    })
+  },
+  { deep: true },
 )
 
 watch(
@@ -163,6 +186,114 @@ function getSelectOptions(parameter: ProjectVariable): string[] {
 
 function historyOptions(parameter: ProjectVariable): string[] {
   return props.config.histories[parameter.key] ?? []
+}
+
+function isLockedForEditing(parameter: ProjectVariable): boolean {
+  return parameter.locked
+    && (parameter.type !== 'text' || editingLockedParameterId.value !== parameter.id)
+}
+
+function getFilteredHistoryOptions(parameter: ProjectVariable, query = values.value[parameter.key] ?? ''): string[] {
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  return historyOptions(parameter).filter((option) => {
+    return !normalizedQuery || option.toLocaleLowerCase().includes(normalizedQuery)
+  })
+}
+
+function isHistoryMenuOpen(parameter: ProjectVariable): boolean {
+  return historyMenu.value?.parameterId === parameter.id
+    && getFilteredHistoryOptions(parameter).length > 0
+}
+
+function openHistoryMenu(parameter: ProjectVariable, query?: string) {
+  if (!parameter.saveHistory || isLockedForEditing(parameter)) {
+    return
+  }
+
+  const options = getFilteredHistoryOptions(parameter, query)
+  historyMenu.value = options.length > 0
+    ? { parameterId: parameter.id, activeIndex: 0 }
+    : null
+}
+
+function closeHistoryMenu(parameterId?: string) {
+  if (!parameterId || historyMenu.value?.parameterId === parameterId) {
+    historyMenu.value = null
+  }
+}
+
+function selectHistoryOption(parameter: ProjectVariable, value: string) {
+  values.value[parameter.key] = value
+  closeHistoryMenu(parameter.id)
+}
+
+function handleHistoryInput(parameter: ProjectVariable, value: string) {
+  openHistoryMenu(parameter, value)
+}
+
+function handleHistoryKeydown(event: KeyboardEvent, parameter: ProjectVariable) {
+  if (isLockedForEditing(parameter) || !parameter.saveHistory) {
+    return
+  }
+
+  const options = getFilteredHistoryOptions(parameter)
+  if (!options.length) {
+    return
+  }
+
+  const activeIndex = historyMenu.value?.parameterId === parameter.id
+    ? historyMenu.value.activeIndex
+    : -1
+
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    historyMenu.value = {
+      parameterId: parameter.id,
+      activeIndex: (activeIndex + 1) % options.length,
+    }
+    return
+  }
+
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    historyMenu.value = {
+      parameterId: parameter.id,
+      activeIndex: activeIndex <= 0 ? options.length - 1 : activeIndex - 1,
+    }
+    return
+  }
+
+  if (event.key === 'Enter' && historyMenu.value?.parameterId === parameter.id) {
+    event.preventDefault()
+    selectHistoryOption(parameter, options[activeIndex >= 0 ? activeIndex : 0])
+    return
+  }
+
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeHistoryMenu(parameter.id)
+  }
+}
+
+function startLockedParameterEdit(parameter: ProjectVariable) {
+  if (!parameter.locked || parameter.type !== 'text') {
+    return
+  }
+
+  editingLockedParameterId.value = parameter.id
+  nextTick(() => {
+    const input = document.getElementById(`project-parameter-${parameter.id}`) as HTMLInputElement | null
+    input?.focus()
+    input?.select()
+    openHistoryMenu(parameter)
+  })
+}
+
+function finishParameterEdit(parameter: ProjectVariable) {
+  closeHistoryMenu(parameter.id)
+  if (editingLockedParameterId.value === parameter.id) {
+    editingLockedParameterId.value = null
+  }
 }
 
 function binNodesToFolderNodes(nodes: BinNode[]) {
@@ -278,7 +409,7 @@ function handleGenerate() {
               </div>
             </div>
 
-            <div class="px-3 py-1">
+            <div class="relative px-3 py-1">
               <template v-if="parameter.type === 'select'">
                 <select
                   v-model="values[parameter.key]"
@@ -291,16 +422,38 @@ function handleGenerate() {
 
               <template v-else>
                 <input
+                  :id="`project-parameter-${parameter.id}`"
                   v-model="values[parameter.key]"
                   :type="parameter.type === 'number' ? 'number' : 'text'"
-                  :disabled="parameter.locked"
-                  :list="parameter.saveHistory ? `history-${parameter.id}` : undefined"
-                  class="app-input h-[30px] w-full rounded-md border px-3 text-sm text-app-text outline-none placeholder-app-muted/45 focus:border-app-orange disabled:opacity-60"
+                  :readonly="isLockedForEditing(parameter)"
+                  :aria-readonly="isLockedForEditing(parameter)"
+                  class="app-input h-[30px] w-full rounded-md border px-3 text-sm text-app-text outline-none placeholder-app-muted/45 focus:border-app-orange read-only:cursor-default read-only:opacity-60"
                   :placeholder="parameter.type === 'date' ? props.config.general.dateFormat : parameter.label"
+                  @dblclick="startLockedParameterEdit(parameter)"
+                  @focus="openHistoryMenu(parameter)"
+                  @input="handleHistoryInput(parameter, ($event.target as HTMLInputElement).value)"
+                  @keydown="handleHistoryKeydown($event, parameter)"
+                  @blur="finishParameterEdit(parameter)"
                 />
-                <datalist v-if="parameter.saveHistory && historyOptions(parameter).length" :id="`history-${parameter.id}`">
-                  <option v-for="option in historyOptions(parameter)" :key="option" :value="option" />
-                </datalist>
+                <div
+                  v-if="isHistoryMenuOpen(parameter)"
+                  class="absolute z-20 left-3 right-3 top-[calc(100%-4px)] max-h-40 overflow-auto rounded-md border border-app-border bg-app-dark py-1 shadow-lg"
+                  role="listbox"
+                >
+                  <button
+                    v-for="(option, index) in getFilteredHistoryOptions(parameter)"
+                    :key="option"
+                    type="button"
+                    class="block w-full px-3 py-1.5 text-left text-sm text-app-text transition-colors"
+                    :class="historyMenu?.activeIndex === index ? 'bg-app-orange/15 text-app-orange' : 'hover:bg-app-gray/70'"
+                    role="option"
+                    :aria-selected="historyMenu?.activeIndex === index"
+                    @mousedown.prevent
+                    @click="selectHistoryOption(parameter, option)"
+                  >
+                    {{ option }}
+                  </button>
+                </div>
               </template>
             </div>
           </div>
@@ -329,12 +482,9 @@ function handleGenerate() {
               <div class="min-w-0 rounded-md border border-app-border bg-app-gray/20 px-3 py-1.5">
                 <div
                   class="min-h-[30px] text-sm text-app-text font-mono leading-5 break-all"
-                  :title="previewPath || t('projects.previewPlaceholder')"
+                  :title="previewProjectName"
                 >
-                  {{ previewPath || t('projects.previewPlaceholder') }}
-                </div>
-                <div v-if="isPreviewRelative" class="mt-1 text-[10px] text-app-muted">
-                  {{ t('projects.previewRelativeHint') }}
+                  {{ previewProjectName }}
                 </div>
               </div>
             </div>

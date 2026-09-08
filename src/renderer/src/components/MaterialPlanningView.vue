@@ -219,6 +219,16 @@ function onExternalDrop(node: MaterialTemplateNode, path: number[], clientX: num
   }, insertionIndex))
 }
 
+function onGlobalDragEnd(event: Event) {
+  const customEvent = event as CustomEvent<{ node?: MaterialTemplateNode; path?: number[]; clientX?: number; clientY?: number }>
+  const detail = customEvent.detail
+  if (!detail?.node || !Array.isArray(detail.path)) return
+  const target = document.elementFromPoint(detail.clientX ?? 0, detail.clientY ?? 0)?.closest('[data-material-timeline-drop]')
+  if (target) {
+    onExternalDrop(detail.node, detail.path, detail.clientX ?? 0)
+  }
+}
+
 function triggerPrimaryAction() {
   if (canCreateBins.value) {
     onCreateBins()
@@ -359,7 +369,10 @@ onBeforeUnmount(() => {
   stopSegmentReorder()
   stopPanelResize()
   window.removeEventListener('click', handleWindowClick)
+  document.removeEventListener('resolve-bins:drag-end', onGlobalDragEnd)
 })
+
+document.addEventListener('resolve-bins:drag-end', onGlobalDragEnd)
 
 watch(colorMenu, (value) => {
   if (value) {
@@ -375,7 +388,9 @@ watch(colorMenu, (value) => {
         <TreeCanvas
           :bins="selectedNodes"
           :template-name="selectedTemplate"
+          external-drop-target="[data-material-timeline-drop]"
           @update="emit('updateNodes', $event)"
+          @external-drop="onExternalDrop"
         />
       </div>
       <div
@@ -451,33 +466,54 @@ watch(colorMenu, (value) => {
           </section>
 
           <section class="rounded-xl border border-app-border bg-app-dark/60 p-4 space-y-4">
-            <div>
-              <h3 class="text-sm font-semibold text-app-text">{{ t('materialPlanning.timelinePlan.title') }}</h3>
-              <p class="text-xs text-app-muted mt-1">{{ t('materialPlanning.timelinePlan.hint') }}</p>
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-app-text">{{ t('materialPlanning.timelinePlan.title') }}</h3>
+                <p class="text-xs text-app-muted mt-1">{{ t('materialPlanning.timelinePlan.hint') }}</p>
+              </div>
+              <button
+                class="no-drag w-8 h-8 flex items-center justify-center rounded-lg bg-app-gray hover:bg-app-border text-app-muted hover:text-app-orange transition-colors"
+                :title="t('materialPlanning.timelinePlan.newStructure')"
+                @click="startCreatePlan"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+              </button>
             </div>
 
-            <div class="grid grid-cols-[1fr_auto] gap-3 items-end">
-              <label class="block">
-                <span class="text-xs text-app-muted">{{ t('materialPlanning.timelinePlan.levelMode') }}</span>
-                <select v-model="levelMode" class="w-full mt-1 bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border border-app-border">
-                  <option v-for="option in levelOptions" :key="option.value" :value="option.value">
-                    {{ option.label }}
-                  </option>
-                </select>
-              </label>
-
-              <label v-if="levelMode === 'level'" class="block">
-                <span class="text-xs text-app-muted">{{ t('materialPlanning.timelinePlan.levelNumber') }}</span>
-                <input
-                  v-model.number="levelNumber"
-                  type="number"
-                  min="1"
-                  class="w-24 mt-1 bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border border-app-border"
-                />
-              </label>
+            <div v-if="isCreatingPlan" class="flex gap-2">
+              <input
+                v-model="newPlanName"
+                class="min-w-0 flex-1 bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border border-app-border focus:border-app-orange"
+                :placeholder="t('materialPlanning.timelinePlan.structurePlaceholder')"
+                @keydown.enter="createPlan"
+                @keydown.escape="isCreatingPlan = false"
+              />
+              <button class="no-drag px-3 py-2 text-xs font-semibold rounded-lg bg-app-orange text-white" @click="createPlan">
+                {{ t('common.create') }}
+              </button>
             </div>
 
-            <div class="space-y-3">
+            <div v-if="props.plans.length > 0" class="flex gap-2">
+              <select v-model="selectedPlanId" class="min-w-0 flex-1 bg-app-gray text-app-text text-sm px-3 py-2 rounded-lg border border-app-border">
+                <option v-for="plan in props.plans" :key="plan.id" :value="plan.id">{{ plan.name }}</option>
+              </select>
+              <button
+                class="no-drag w-9 h-9 flex items-center justify-center rounded-lg bg-app-gray hover:bg-app-error/20 text-app-muted hover:text-app-error transition-colors"
+                :title="t('materialPlanning.timelinePlan.deleteStructure')"
+                @click="deleteSelectedPlan"
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.7 9h5.6l.7-9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+
+            <div v-if="!selectedPlan" class="rounded-xl border border-dashed border-app-border bg-app-gray/30 px-4 py-8 text-center">
+              <p class="text-sm text-app-text">{{ t('materialPlanning.timelinePlan.noStructure') }}</p>
+              <p class="text-xs text-app-muted mt-1">{{ t('materialPlanning.timelinePlan.noStructureHint') }}</p>
+            </div>
+
+            <div v-else class="space-y-3">
               <div class="flex items-center justify-between text-xs text-app-muted">
                 <span>{{ t('materialPlanning.timelinePlan.segmentCount', { count: normalizedSegments.length }) }}</span>
                 <span>{{ t('materialPlanning.timelinePlan.totalLabel') }}</span>
@@ -485,20 +521,32 @@ watch(colorMenu, (value) => {
 
               <div
                 data-plan-bar
-                class="relative h-16 rounded-xl overflow-hidden border border-app-border bg-app-gray/60 flex"
+                data-material-timeline-drop
+                class="relative h-20 rounded-xl overflow-hidden border border-app-border bg-app-gray/60 flex"
               >
                 <template v-if="normalizedSegments.length > 0">
                   <div
                     v-for="(segment, index) in normalizedSegments"
                     :key="segment.id"
-                    class="relative h-full min-w-[44px] flex items-center justify-center px-2 text-[11px] font-medium text-white"
+                    class="group relative h-full min-w-[44px] flex items-center justify-center px-2 text-[11px] font-medium text-white cursor-grab active:cursor-grabbing"
+                    :class="{ 'ring-2 ring-white/80 z-10': dropSegmentIndex === index && draggingSegmentIndex !== null }"
                     :style="{ width: `${segment.ratio * 100}%`, backgroundColor: getResolveMarkerColorHex(segment.color) }"
                     @contextmenu="openColorMenu($event, segment.id)"
+                    @mousedown="startSegmentReorder($event, index)"
                   >
                     <div class="text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] max-w-full">
                       <div class="truncate">{{ segment.name }}</div>
                       <div class="opacity-90">{{ (segment.ratio * 100).toFixed(1) }}%</div>
                     </div>
+
+                    <button
+                      class="absolute top-1 right-1 w-5 h-5 hidden group-hover:flex items-center justify-center rounded bg-black/20 hover:bg-black/35 text-white"
+                      :title="t('materialPlanning.timelinePlan.deleteSegment')"
+                      @mousedown.stop
+                      @click.stop="deleteSegment(segment.id)"
+                    >
+                      <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                    </button>
 
                     <button
                       v-if="index < normalizedSegments.length - 1"
@@ -508,7 +556,7 @@ watch(colorMenu, (value) => {
                   </div>
                 </template>
                 <div v-else class="w-full h-full flex items-center justify-center text-xs text-app-muted">
-                  {{ t('materialPlanning.timelinePlan.empty') }}
+                  {{ t('materialPlanning.timelinePlan.emptyStructure') }}
                 </div>
               </div>
 
@@ -542,7 +590,7 @@ watch(colorMenu, (value) => {
                   <div class="px-3 py-2">{{ t('materialPlanning.table.frames') }}</div>
                 </div>
                 <div v-if="frameSegments.length === 0" class="px-3 py-6 text-sm text-app-muted text-center">
-                  {{ t('materialPlanning.timelinePlan.empty') }}
+                  {{ t('materialPlanning.timelinePlan.emptyStructure') }}
                 </div>
                 <div v-else class="divide-y divide-app-border">
                   <div

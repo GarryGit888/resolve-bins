@@ -145,8 +145,13 @@ export function mergeProjectFormValues(
     const hasCurrentValue = Object.prototype.hasOwnProperty.call(currentValues, parameter.key)
     const currentValue = currentValues[parameter.key] ?? ''
 
-    if (parameter.locked || parameter.type === 'user') {
+    if (parameter.type === 'user') {
       nextValues[parameter.key] = defaults[parameter.key]
+      continue
+    }
+
+    if (parameter.locked) {
+      nextValues[parameter.key] = hasCurrentValue ? currentValue : defaults[parameter.key]
       continue
     }
 
@@ -184,7 +189,7 @@ export function getParameterInitialValue(
     case 'select':
       return getParameterOptions(parameter)[0] ?? ''
     case 'user':
-      return username
+      return parameter.defaultValue.trim() || username
     case 'text':
     default:
       return parameter.defaultValue ?? ''

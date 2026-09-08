@@ -594,19 +594,19 @@ function normalizeParameterType(parameter: ProjectVariable) {
                     />
                   </td>
                   <td class="px-2 py-1.5 text-center">
-                    <input v-model="parameter.saveHistory" type="checkbox" class="settings-check w-3.5 h-3.5 rounded border-app-border text-app-orange focus:ring-app-orange/50 cursor-pointer" />
+                    <input v-model="parameter.saveHistory" type="checkbox" class="settings-check w-3.5 h-3.5 cursor-pointer" />
                   </td>
                   <td class="px-2 py-1.5 text-center">
-                    <input v-model="parameter.folderBreak" type="checkbox" class="settings-check w-3.5 h-3.5 rounded border-app-border text-app-orange focus:ring-app-orange/50 cursor-pointer" />
+                    <input v-model="parameter.folderBreak" type="checkbox" class="settings-check w-3.5 h-3.5 cursor-pointer" />
                   </td>
                   <td class="px-2 py-1.5 text-center">
-                    <input v-model="parameter.useInPath" type="checkbox" class="settings-check w-3.5 h-3.5 rounded border-app-border text-app-orange focus:ring-app-orange/50 cursor-pointer" />
+                    <input v-model="parameter.useInPath" type="checkbox" class="settings-check w-3.5 h-3.5 cursor-pointer" />
                   </td>
                   <td class="px-2 py-1.5 text-center">
-                    <input v-model="parameter.locked" type="checkbox" class="settings-check w-3.5 h-3.5 rounded border-app-border text-app-orange focus:ring-app-orange/50 cursor-pointer" />
+                    <input v-model="parameter.locked" type="checkbox" class="settings-check w-3.5 h-3.5 cursor-pointer" />
                   </td>
                   <td class="px-2 py-1.5 text-center">
-                    <input v-model="parameter.required" type="checkbox" class="settings-check w-3.5 h-3.5 rounded border-app-border text-app-orange focus:ring-app-orange/50 cursor-pointer" />
+                    <input v-model="parameter.required" type="checkbox" class="settings-check w-3.5 h-3.5 cursor-pointer" />
                   </td>
                 </tr>
               </tbody>

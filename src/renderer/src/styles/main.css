@@ -234,6 +234,15 @@
   }
 
   .settings-check {
+    appearance: none;
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    border: 1.5px solid rgb(var(--app-border));
+    border-radius: 4px;
+    background-color: rgb(var(--app-dark));
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 9px 9px;
     transition:
       transform 160ms ease,
       box-shadow 180ms ease,
@@ -242,16 +251,29 @@
   }
 
   .settings-check:hover {
-    transform: scale(1.08);
-    box-shadow: 0 0 0 3px rgba(var(--app-orange), 0.12);
+    border-color: rgb(var(--app-orange) / 0.62);
+    box-shadow: 0 0 0 3px rgb(var(--app-orange) / 0.10);
   }
 
   .settings-check:active {
-    transform: scale(0.92);
+    transform: scale(0.94);
   }
 
   .settings-check:checked {
-    box-shadow: 0 0 0 3px rgb(var(--app-orange) / 0.15);
+    border-color: rgb(var(--app-orange));
+    background-color: rgb(var(--app-orange));
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.25 6.15 2.2 2.2 5.3-5.1' fill='none' stroke='white' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.8'/%3E%3C/svg%3E");
+    box-shadow: none;
+  }
+
+  .settings-check:checked:hover {
+    border-color: rgb(var(--app-orange-dark));
+    background-color: rgb(var(--app-orange-dark));
+  }
+
+  .settings-check:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(var(--app-orange) / 0.16);
   }
 
   .settings-switch {

@@ -91,7 +91,18 @@ export function useDragDrop() {
     }
   }
 
-  function endDrag() {
+  function endDrag(event?: MouseEvent) {
+    if (dragState.isDragging && dragState.sourceNode) {
+      document.dispatchEvent(new CustomEvent('resolve-bins:drag-end', {
+        detail: {
+          node: JSON.parse(JSON.stringify(dragState.sourceNode)),
+          path: dragState.sourcePath ? [...dragState.sourcePath] : [],
+          clientX: event?.clientX ?? dragState.mouseX,
+          clientY: event?.clientY ?? dragState.mouseY,
+        },
+      }))
+    }
+
     document.removeEventListener('mousemove', onDrag)
     document.removeEventListener('mouseup', endDrag)
 

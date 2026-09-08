@@ -41,6 +41,10 @@ const selectedMaterialTemplate = ref<string | null>(null)
 const selectedMaterialNodes = ref<MaterialTemplateNode[]>([])
 const materialTimelinePlans = ref<MaterialTimelinePlansData>({})
 const projectConfig = ref<ProjectTemplatesData>(hydrateProjectConfig(null, t))
+const projectDraft = ref<{ values: Record<string, string>; outputPath: string }>({
+  values: {},
+  outputPath: '',
+})
 const resolveStatus = ref<ResolveStatus>({ connected: false, projectName: null, error: null })
 const timelineInfo = ref<ResolveTimelineInfo>({
   connected: false,
@@ -354,6 +358,13 @@ function updateStatusActionForMode() {
 function onUpdateProjectConfig(config: ProjectTemplatesData) {
   projectConfig.value = config
   void saveProjectConfig()
+}
+
+function onUpdateProjectDraft(draft: { values: Record<string, string>; outputPath: string }) {
+  projectDraft.value = {
+    values: { ...draft.values },
+    outputPath: draft.outputPath,
+  }
 }
 
 function setActiveTemplate(name: string, closeProjectMode = true) {
@@ -960,7 +971,10 @@ onUnmounted(() => {
         :current-user="currentUser"
         :templates="templates"
         :selected-resolve-template="selectedTemplate"
+        :draft-values="projectDraft.values"
+        :draft-output-path="projectDraft.outputPath"
         @select-resolve-template="onSelectResolveTemplate"
+        @update-draft="onUpdateProjectDraft"
         @generate="onProjectGenerate"
       />
       <div v-else class="flex-1 min-h-0">

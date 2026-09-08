@@ -248,10 +248,9 @@ function onChildrenLeave(el: Element, done: () => void) {
       :data-tree-path="path.join('-')"
       class="group flex items-center gap-2 py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150"
       :class="[
-        isHovered && !isDraggingSource ? 'bg-app-gray/70' : 'bg-transparent',
+        isSelected ? 'bg-app-orange/10' : (isHovered && !isDraggingSource ? 'bg-app-gray/70' : 'bg-transparent'),
         isDraggingSource ? 'opacity-50' : '',
         isDragTarget && dropIndicator === 'inside' ? 'ring-1 ring-app-orange bg-app-orange/10' : '',
-        isSelected ? 'bg-app-orange/20 ring-1 ring-app-orange/50' : '',
       ]"
       :style="{ paddingLeft: (depth * 20 + 8) + 'px' }"
       @mouseenter="isHovered = true"

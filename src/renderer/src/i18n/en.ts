@@ -6,6 +6,7 @@ export default {
   },
   common: {
     cancel: 'Cancel',
+    create: 'Create',
   },
   appearance: {
     title: 'Appearance',
@@ -311,14 +312,18 @@ export default {
       createAction: 'Create Material Bins',
     },
     timelinePlan: {
-      title: 'Simulated Timeline',
-      hint: 'Drag segment boundaries to adjust category share. Segment color is the final Resolve marker color, and each segment can be recolored from the context menu.',
-      levelMode: 'Segment Level',
-      levelNumber: 'Depth',
+      title: 'Structure Timeline',
+      hint: 'Create a blank structure, then drag material categories from the left into the timeline. Reorder, resize, and recolor segments as needed.',
+      newStructure: 'New timeline structure',
+      structurePlaceholder: 'For example: 90s promo structure',
+      deleteStructure: 'Delete timeline structure',
+      noStructure: 'No timeline structure yet',
+      noStructureHint: 'Use the plus button to create a blank structure timeline',
+      emptyStructure: 'Drag a material category here',
+      deleteSegment: 'Remove segment',
       segmentColor: 'Segment Color',
       segmentCount: '{count} segments',
       totalLabel: 'Always totals 100%',
-      empty: 'No categories available at this level',
       applyAction: 'Apply Timeline Duration Markers',
     },
     levelModes: {

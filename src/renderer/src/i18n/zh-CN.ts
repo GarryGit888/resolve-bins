@@ -6,6 +6,7 @@ export default {
   },
   common: {
     cancel: '取消',
+    create: '创建',
   },
   appearance: {
     title: '外观',
@@ -311,14 +312,18 @@ export default {
       createAction: '创建素材分类 Bin',
     },
     timelinePlan: {
-      title: '模拟时间线',
-      hint: '拖动色块边界调整各分类占比，总和固定为 100%。色块颜色就是最终写入达芬奇的标记颜色，可右键单独修改。',
-      levelMode: '分段层级',
-      levelNumber: '指定层级',
+      title: '结构时间线',
+      hint: '新建空白结构后，把左侧素材分类拖入时间线；可调整顺序、时长和颜色。',
+      newStructure: '新建时间线结构',
+      structurePlaceholder: '例如：90秒宣传片结构',
+      deleteStructure: '删除时间线结构',
+      noStructure: '还没有时间线结构',
+      noStructureHint: '点击右上角加号创建一条空白结构时间线',
+      emptyStructure: '把左侧素材分类拖到这里',
+      deleteSegment: '移除分段',
       segmentColor: '色块颜色',
       segmentCount: '{count} 个分段',
       totalLabel: '总和固定 100%',
-      empty: '当前层级下没有可用于规划的分类',
       applyAction: '写入时间线区间标记',
     },
     levelModes: {
