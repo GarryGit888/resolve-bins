@@ -1,9 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   ApplyTimelinePlanRequest,
+  AppDataImportResult,
+  AppDataSnapshot,
   BinNode,
   CreateMaterialBinsRequest,
   FileOperationResult,
+  FolderImportData,
   MaterialTemplatesData,
   ProjectCreateRequest,
   ProjectGenerateResult,
@@ -25,6 +28,11 @@ function toPlainIpcPayload<T>(value: T): T {
 
 try {
   contextBridge.exposeInMainWorld('electronAPI', {
+    appData: {
+      createBackup: (): Promise<FileOperationResult> => ipcRenderer.invoke('app-data:create-backup'),
+      export: (): Promise<FileOperationResult> => ipcRenderer.invoke('app-data:export'),
+      import: (): Promise<AppDataImportResult> => ipcRenderer.invoke('app-data:import'),
+    },
     window: {
       setAlwaysOnTop: (enabled: boolean): Promise<boolean> =>
         ipcRenderer.invoke('window:set-always-on-top', Boolean(enabled)),
@@ -51,6 +59,7 @@ try {
     },
     fs: {
       readFolder: (folderPath: string): Promise<BinNode[]> => ipcRenderer.invoke('fs:read-folder', folderPath),
+      selectFolders: (): Promise<FolderImportData[]> => ipcRenderer.invoke('fs:select-folders'),
       getPathForFile: (file: File): string => webUtils.getPathForFile(file),
     },
     projects: {
@@ -73,6 +82,11 @@ try {
 declare global {
   interface Window {
     electronAPI: {
+      appData: {
+        createBackup: () => Promise<FileOperationResult>
+        export: () => Promise<FileOperationResult>
+        import: () => Promise<AppDataImportResult>
+      }
       window: {
         setAlwaysOnTop: (enabled: boolean) => Promise<boolean>
       }
@@ -93,6 +107,7 @@ declare global {
       }
       fs: {
         readFolder: (folderPath: string) => Promise<BinNode[]>
+        selectFolders: () => Promise<FolderImportData[]>
         getPathForFile: (file: File) => string
       }
       projects: {

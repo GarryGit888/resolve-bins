@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import TemplateList from './TemplateList.vue'
 import TreeCanvas from './TreeCanvas.vue'
 import { useI18n } from '../i18n'
 import {
@@ -19,12 +18,10 @@ import type {
   MaterialPlanLevelMode,
   MaterialPlanSegment,
   MaterialTemplateNode,
-  MaterialTemplatesData,
   ResolveTimelineInfo,
 } from '@shared/types'
 
 const props = defineProps<{
-  templates: MaterialTemplatesData
   selectedTemplate: string | null
   selectedNodes: MaterialTemplateNode[]
   resolveConnected: boolean
@@ -33,11 +30,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  selectTemplate: [name: string]
-  createTemplate: [name: string]
-  deleteTemplate: [name: string]
-  renameTemplate: [oldName: string, newName: string]
-  createFromPreset: [name: string, bins: MaterialTemplateNode[]]
   updateNodes: [nodes: MaterialTemplateNode[]]
   createMaterialBins: [request: CreateMaterialBinsRequest]
   applyMarkers: [request: ApplyTimelinePlanRequest]
@@ -56,31 +48,6 @@ const dragBounds = ref<{ left: number; width: number } | null>(null)
 const splitRatio = ref(Number(localStorage.getItem('materialPlanning.splitRatio')) || 0.44)
 const colorMenu = ref<{ segmentId: string; x: number; y: number } | null>(null)
 const resizingPanels = ref(false)
-
-const materialPresets = computed(() => [
-  {
-    key: 'event',
-    name: t('materialPlanning.presets.event'),
-    icon: '🎤',
-    bins: [
-      { name: t('materialPlanning.examples.establishing'), color: '#54A0FF', children: [] },
-      { name: t('materialPlanning.examples.mainScene'), color: '#FF8A3D', children: [] },
-      { name: t('materialPlanning.examples.guest'), color: '#2ED573', children: [] },
-      { name: t('materialPlanning.examples.details'), color: '#A55EEA', children: [] },
-    ],
-  },
-  {
-    key: 'interview',
-    name: t('materialPlanning.presets.interview'),
-    icon: '🎙️',
-    bins: [
-      { name: t('materialPlanning.examples.intro'), color: '#FF8A3D', children: [] },
-      { name: t('materialPlanning.examples.host'), color: '#54A0FF', children: [] },
-      { name: t('materialPlanning.examples.broll'), color: '#45E6F8', children: [] },
-      { name: t('materialPlanning.examples.outro'), color: '#FF4757', children: [] },
-    ],
-  },
-])
 
 const levelOptions = computed(() => {
   const options = [{ label: t('materialPlanning.levelModes.root'), value: 'root' as const }]
@@ -297,21 +264,6 @@ watch(colorMenu, (value) => {
 
 <template>
   <div class="flex flex-1 min-h-0 bg-app-black">
-    <div class="w-64 flex-shrink-0 bg-app-dark border-r border-app-border flex flex-col">
-      <TemplateList
-        :templates="templates"
-        :selected="selectedTemplate"
-        :import-enabled="false"
-        i18n-key-prefix="materialTemplates"
-        :presets="materialPresets"
-        @select="emit('selectTemplate', $event)"
-        @create="emit('createTemplate', $event)"
-        @delete="emit('deleteTemplate', $event)"
-        @rename="(oldName, newName) => emit('renameTemplate', oldName, newName)"
-        @create-from-preset="(name, bins) => emit('createFromPreset', name, bins as MaterialTemplateNode[])"
-      />
-    </div>
-
     <div class="flex-1 min-w-0 flex gap-0">
       <div class="min-h-0" :style="{ width: `calc(${(splitRatio * 100).toFixed(2)}% - 4px)` }">
         <TreeCanvas

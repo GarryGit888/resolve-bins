@@ -76,6 +76,21 @@ describe('useSelection', () => {
     expect(selection.getSelectedCount()).toBe(0)
   })
 
+  it('should replace selection with marquee paths', () => {
+    selection.selectNode([0])
+    selection.setSelection([[1], [2]])
+    expect(selection.isSelected([0])).toBe(false)
+    expect(selection.isSelected([1])).toBe(true)
+    expect(selection.isSelected([2])).toBe(true)
+    expect(selection.getSelectedCount()).toBe(2)
+  })
+
+  it('should add marquee paths to an existing selection', () => {
+    selection.selectNode([0])
+    selection.setSelection([[1], [2]], true)
+    expect(selection.getSelectedCount()).toBe(3)
+  })
+
   it('should handle range selection', () => {
     selection.setBins(mockBins)
     selection.selectNode([0])

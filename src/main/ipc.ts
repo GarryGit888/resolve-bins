@@ -14,9 +14,12 @@ import {
 import { normalizeMaterialTemplatesData } from '../shared/material-planning.js'
 import type {
   ApplyTimelinePlanRequest,
+  AppDataImportResult,
+  AppDataSnapshot,
   BinNode,
   CreateMaterialBinsRequest,
   FileOperationResult,
+  FolderImportData,
   MaterialTemplatesData,
   ProjectCreateRequest,
   ProjectGenerateResult,
@@ -47,6 +50,11 @@ function getProjectsPath(): string {
 function getMaterialTemplatesPath(): string {
   const userData = app.getPath('userData')
   return path.join(userData, 'material-templates.json')
+}
+
+function formatBackupTimestamp(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
 }
 
 async function loadTemplates(): Promise<TemplatesData> {
@@ -98,6 +106,124 @@ async function saveProjectTemplates(data: ProjectTemplatesData): Promise<boolean
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   await fs.writeFile(filePath, JSON.stringify(normalizeProjectTemplatesData(data), null, 2), 'utf-8')
   return true
+}
+
+function normalizeBinNodes(value: unknown): BinNode[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.flatMap((node) => {
+    if (!node || typeof node !== 'object') {
+      return []
+    }
+
+    const record = node as Record<string, unknown>
+    if (typeof record.name !== 'string') {
+      return []
+    }
+
+    return [{
+      name: record.name,
+      children: normalizeBinNodes(record.children),
+      ...(typeof record.color === 'string' ? { color: record.color } : {}),
+    }]
+  })
+}
+
+function normalizeTemplatesData(value: unknown): TemplatesData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([name, nodes]) => name.trim() && Array.isArray(nodes))
+      .map(([name, nodes]) => [name, normalizeBinNodes(nodes)]),
+  )
+}
+
+function createAppDataSnapshot(
+  templates: TemplatesData,
+  materialTemplates: MaterialTemplatesData,
+  projects: ProjectTemplatesData,
+): AppDataSnapshot {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    templates: normalizeTemplatesData(templates),
+    materialTemplates: normalizeTemplatesData(materialTemplates),
+    projects: normalizeProjectTemplatesData(projects),
+  }
+}
+
+async function loadAppDataSnapshot(): Promise<AppDataSnapshot> {
+  return createAppDataSnapshot(
+    await loadTemplates(),
+    await loadMaterialTemplates(),
+    await loadProjectTemplates(),
+  )
+}
+
+function parseAppDataSnapshot(value: unknown): AppDataSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid Resolve Bins backup file')
+  }
+
+  const record = value as Record<string, unknown>
+  if (record.version !== 1 || !record.templates || !record.materialTemplates || !record.projects) {
+    throw new Error('This file is not a compatible Resolve Bins backup')
+  }
+
+  return createAppDataSnapshot(
+    record.templates as TemplatesData,
+    record.materialTemplates as MaterialTemplatesData,
+    record.projects as ProjectTemplatesData,
+  )
+}
+
+async function writeAppDataBackup(snapshot?: AppDataSnapshot): Promise<FileOperationResult> {
+  const backupDirectory = path.join(app.getPath('documents'), 'Resolve Bins Backups')
+  const backupPath = path.join(backupDirectory, `resolve-bins-backup-${formatBackupTimestamp()}.json`)
+  const data = snapshot ?? await loadAppDataSnapshot()
+  await fs.mkdir(backupDirectory, { recursive: true })
+  await fs.writeFile(backupPath, JSON.stringify(data, null, 2), 'utf-8')
+  return { success: true, path: backupPath }
+}
+
+async function exportAppData(): Promise<FileOperationResult> {
+  const result = await dialog.showSaveDialog({
+    defaultPath: `resolve-bins-backup-${formatBackupTimestamp()}.json`,
+    filters: [{ name: 'Resolve Bins Backup', extensions: ['json'] }],
+  })
+
+  if (result.canceled || !result.filePath) {
+    return { success: false, error: 'Export canceled' }
+  }
+
+  await fs.writeFile(result.filePath, JSON.stringify(await loadAppDataSnapshot(), null, 2), 'utf-8')
+  return { success: true, path: result.filePath }
+}
+
+async function importAppData(): Promise<AppDataImportResult> {
+  const result = await dialog.showOpenDialog({
+    properties: ['openFile'],
+    filters: [{ name: 'Resolve Bins Backup', extensions: ['json'] }],
+  })
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return { success: false, error: 'Import canceled' }
+  }
+
+  const imported = parseAppDataSnapshot(JSON.parse(await fs.readFile(result.filePaths[0], 'utf-8')))
+  const backup = await writeAppDataBackup()
+  await Promise.all([
+    saveTemplates(imported.templates),
+    saveMaterialTemplates(imported.materialTemplates),
+    saveProjectTemplates(imported.projects),
+  ])
+
+  return { success: true, data: imported, backupPath: backup.path }
 }
 
 async function generateProject(
@@ -485,6 +611,21 @@ async function readFolderStructure(folderPath: string): Promise<BinNode[]> {
   return result
 }
 
+async function selectFoldersForImport(): Promise<FolderImportData[]> {
+  const result = await dialog.showOpenDialog({
+    properties: ['openDirectory', 'multiSelections'],
+  })
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return []
+  }
+
+  return await Promise.all(result.filePaths.map(async (folderPath) => ({
+    name: path.basename(folderPath),
+    bins: await readFolderStructure(folderPath),
+  })))
+}
+
 async function importProjectConfig(): Promise<ProjectTemplatesData | null> {
   const result = await dialog.showOpenDialog({
     properties: ['openFile'],
@@ -571,6 +712,10 @@ export function setupIPC() {
     return await readFolderStructure(folderPath)
   })
 
+  ipcMain.handle('fs:select-folders', async () => {
+    return await selectFoldersForImport()
+  })
+
   ipcMain.handle('projects:load', async () => {
     return await loadProjectTemplates()
   })
@@ -599,6 +744,18 @@ export function setupIPC() {
 
   ipcMain.handle('projects:export-config', async (_, data: ProjectTemplatesData) => {
     return await exportProjectConfig(data)
+  })
+
+  ipcMain.handle('app-data:create-backup', async () => {
+    return await writeAppDataBackup()
+  })
+
+  ipcMain.handle('app-data:export', async () => {
+    return await exportAppData()
+  })
+
+  ipcMain.handle('app-data:import', async () => {
+    return await importAppData()
   })
 
   ipcMain.handle('projects:get-current-user', async () => {

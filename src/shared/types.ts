@@ -14,6 +14,11 @@ export interface TemplatesData {
   [key: string]: BinNode[]
 }
 
+export interface FolderImportData {
+  name: string
+  bins: BinNode[]
+}
+
 export type ThemeAccent = 'orange' | 'purple' | 'blue' | 'green'
 
 export interface ResolveStatus {
@@ -142,6 +147,19 @@ export interface FileOperationResult {
   error?: string
 }
 
+export interface AppDataSnapshot {
+  version: 1
+  exportedAt: string
+  templates: TemplatesData
+  materialTemplates: MaterialTemplatesData
+  projects: ProjectTemplatesData
+}
+
+export interface AppDataImportResult extends FileOperationResult {
+  data?: AppDataSnapshot
+  backupPath?: string
+}
+
 export interface ProjectGenerateResult {
   success: boolean
   projectName?: string
@@ -156,6 +174,7 @@ export interface IPCChannels {
   'templates:save': (data: TemplatesData) => Promise<boolean>
   'material-templates:load': () => Promise<MaterialTemplatesData>
   'material-templates:save': (data: MaterialTemplatesData) => Promise<boolean>
+  'fs:select-folders': () => Promise<FolderImportData[]>
   'resolve:apply': (templateName: string, bins: BinNode[]) => Promise<{ success: boolean; error?: string }>
   'resolve:check-status': () => Promise<ResolveStatus>
   'resolve:create-material-bins': (request: CreateMaterialBinsRequest) => Promise<{ success: boolean; error?: string }>
@@ -168,4 +187,7 @@ export interface IPCChannels {
   'projects:import-config': () => Promise<ProjectTemplatesData | null>
   'projects:export-config': (data: ProjectTemplatesData) => Promise<FileOperationResult>
   'projects:get-current-user': () => Promise<string>
+  'app-data:create-backup': () => Promise<FileOperationResult>
+  'app-data:export': () => Promise<FileOperationResult>
+  'app-data:import': () => Promise<AppDataImportResult>
 }

@@ -48,7 +48,10 @@ watch(prefixRecursive, v => localStorage.setItem('prefixRecursive', String(v)))
 const PREFIX_RE = /^\d+_/
 
 const { dragState, dragGhost, startDrag } = useDragDrop()
-const { selectedPaths, isSelected, selectNode, selectAll, clearSelection, getSelectedCount, getSelectedPaths, setBins } = useSelection()
+const { selectedPaths, isSelected, selectNode, selectAll, clearSelection, setSelection, getSelectedCount, getSelectedPaths, setBins } = useSelection()
+
+const marquee = ref<{ startX: number; startY: number; currentX: number; currentY: number; additive: boolean } | null>(null)
+const suppressNextCanvasClick = ref(false)
 
 function cloneBins(bins: BinNode[]): BinNode[] {
   return JSON.parse(JSON.stringify(bins))
@@ -618,11 +621,63 @@ function handleKeyDown(event: KeyboardEvent) {
 }
 
 function handleCanvasClick(event: MouseEvent) {
+  if (suppressNextCanvasClick.value) {
+    suppressNextCanvasClick.value = false
+    return
+  }
+
   // Click on empty area clears selection
   if ((event.target as HTMLElement).closest('[data-tree-canvas]') && 
       !(event.target as HTMLElement).closest('[data-tree-path]')) {
     clearSelection()
   }
+}
+
+function updateMarquee(event: MouseEvent) {
+  if (!marquee.value) return
+  marquee.value.currentX = event.clientX
+  marquee.value.currentY = event.clientY
+}
+
+function finishMarquee() {
+  const activeMarquee = marquee.value
+  if (!activeMarquee) return
+
+  const left = Math.min(activeMarquee.startX, activeMarquee.currentX)
+  const right = Math.max(activeMarquee.startX, activeMarquee.currentX)
+  const top = Math.min(activeMarquee.startY, activeMarquee.currentY)
+  const bottom = Math.max(activeMarquee.startY, activeMarquee.currentY)
+  const selected = Array.from(document.querySelectorAll<HTMLElement>('[data-tree-path]'))
+    .map((element) => {
+      const rect = element.getBoundingClientRect()
+      const intersects = rect.right >= left && rect.left <= right && rect.bottom >= top && rect.top <= bottom
+      return intersects ? element.dataset.treePath : undefined
+    })
+    .filter((path): path is string => Boolean(path))
+    .map((path) => path.split('-').map(Number))
+
+  setSelection(selected, activeMarquee.additive)
+  suppressNextCanvasClick.value = true
+  marquee.value = null
+  document.removeEventListener('mousemove', updateMarquee)
+  document.removeEventListener('mouseup', finishMarquee)
+}
+
+function startMarquee(event: MouseEvent) {
+  if (event.button !== 0) return
+  const target = event.target as HTMLElement
+  if (target.closest('[data-tree-path]')) return
+
+  event.preventDefault()
+  marquee.value = {
+    startX: event.clientX,
+    startY: event.clientY,
+    currentX: event.clientX,
+    currentY: event.clientY,
+    additive: event.ctrlKey || event.metaKey,
+  }
+  document.addEventListener('mousemove', updateMarquee)
+  document.addEventListener('mouseup', finishMarquee)
 }
 
 watch(
@@ -685,6 +740,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown)
+  document.removeEventListener('mousemove', updateMarquee)
+  document.removeEventListener('mouseup', finishMarquee)
 })
 
 function sortNodes(nodes: BinNode[], mode: string, recursive: boolean): BinNode[] {
@@ -1055,7 +1112,7 @@ function changeNodeColor(path: number[], color: string | null) {
     </div>
 
     <!-- Tree -->
-    <div class="flex-1 overflow-auto p-4">
+    <div class="flex-1 overflow-auto p-4" @mousedown="startMarquee">
       <div v-if="bins.length === 0" class="flex items-center justify-center h-full">
         <button
           @click="templateName && addRootBin()"
@@ -1103,6 +1160,19 @@ function changeNodeColor(path: number[], color: string | null) {
         />
       </div>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="marquee"
+        class="pointer-events-none fixed z-[9998] border border-app-orange bg-app-orange/15"
+        :style="{
+          left: Math.min(marquee.startX, marquee.currentX) + 'px',
+          top: Math.min(marquee.startY, marquee.currentY) + 'px',
+          width: Math.abs(marquee.currentX - marquee.startX) + 'px',
+          height: Math.abs(marquee.currentY - marquee.startY) + 'px',
+        }"
+      ></div>
+    </Teleport>
 
     <!-- Drag Ghost -->
     <Teleport to="body">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from '../i18n'
-import type { BinNode, MaterialTemplateNode, MaterialTemplatesData, TemplatesData } from '@shared/types'
+import type { BinNode, FolderImportData, MaterialTemplateNode, MaterialTemplatesData, TemplatesData } from '@shared/types'
 
 const { t } = useI18n()
 
@@ -30,7 +30,7 @@ const emit = defineEmits<{
   delete: [name: string]
   rename: [oldName: string, newName: string]
   createFromPreset: [name: string, bins: BinNode[] | MaterialTemplateNode[]]
-  importFolder: [folders: { name: string; bins: BinNode[] }[]]
+  importFolder: [folders: FolderImportData[]]
 }>()
 
 const isCreating = ref(false)
@@ -323,6 +323,22 @@ async function handleDrop(e: DragEvent) {
   }
 }
 
+async function importLocalFolders() {
+  if (!props.importEnabled) {
+    return
+  }
+
+  isImporting.value = true
+  try {
+    const folders = await window.electronAPI.fs.selectFolders()
+    if (folders.length > 0) {
+      emit('importFolder', folders)
+    }
+  } finally {
+    isImporting.value = false
+  }
+}
+
 const templateNames = () => Object.keys(props.templates)
 </script>
 
@@ -390,6 +406,17 @@ const templateNames = () => Object.keys(props.templates)
             <rect x="8" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
             <rect x="1" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
             <rect x="8" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+          </svg>
+        </button>
+        <button
+          v-if="importEnabled"
+          @click="importLocalFolders"
+          class="no-drag w-7 h-7 flex items-center justify-center rounded-md hover:bg-app-gray text-app-muted hover:text-app-orange transition-all active:scale-90"
+          :title="t(`${keyPrefix}.import.selectFolders`)"
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M1 2.25h3.3l1.1 1.5h6.6c.6 0 1 .4 1 1v6.75c0 .6-.4 1-1 1H2c-.6 0-1-.4-1-1v-8.25c0-.6.4-1 1-1Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+            <path d="M7 6.75v3.5M5.6 8.85 7 10.25l1.4-1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
         <!-- New Template Button -->

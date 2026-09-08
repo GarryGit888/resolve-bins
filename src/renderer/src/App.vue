@@ -13,6 +13,7 @@ import { recordProjectCreation } from '@shared/project-panel'
 import { cloneForIpc, createDebouncedPersistence, withCommittedTemplateSelection } from './persistence'
 import type {
   ApplyTimelinePlanRequest,
+  AppDataSnapshot,
   BinNode,
   CreateMaterialBinsRequest,
   MaterialTemplateNode,
@@ -68,6 +69,30 @@ const statusAction = ref<{ label: string; enabled: boolean; visible: boolean }>(
 const isMacPlatform = /Mac|iPhone|iPad/.test(navigator.userAgent)
 const modKeyLabel = isMacPlatform ? '⌘' : 'Ctrl'
 const shiftKeyLabel = isMacPlatform ? '⇧' : 'Shift+'
+const materialPresets = computed(() => [
+  {
+    key: 'event',
+    name: t('materialPlanning.presets.event'),
+    icon: '🎤',
+    bins: [
+      { name: t('materialPlanning.examples.establishing'), color: '#54A0FF', children: [] },
+      { name: t('materialPlanning.examples.mainScene'), color: '#FF8A3D', children: [] },
+      { name: t('materialPlanning.examples.guest'), color: '#2ED573', children: [] },
+      { name: t('materialPlanning.examples.details'), color: '#A55EEA', children: [] },
+    ],
+  },
+  {
+    key: 'interview',
+    name: t('materialPlanning.presets.interview'),
+    icon: '🎙️',
+    bins: [
+      { name: t('materialPlanning.examples.intro'), color: '#FF8A3D', children: [] },
+      { name: t('materialPlanning.examples.host'), color: '#54A0FF', children: [] },
+      { name: t('materialPlanning.examples.broll'), color: '#45E6F8', children: [] },
+      { name: t('materialPlanning.examples.outro'), color: '#FF4757', children: [] },
+    ],
+  },
+])
 let resolveStatusIntervalId: number | null = null
 let timelineInfoIntervalId: number | null = null
 let autoSaveIntervalId: number | null = null
@@ -135,11 +160,17 @@ function clearApplyResultSoon() {
   }, 5000)
 }
 
-async function flushTemplates() {
+async function flushTemplates(save = false) {
+  if (save) {
+    templatePersistence.markDirty()
+  }
   await templatePersistence.flush()
 }
 
-async function flushMaterialTemplates() {
+async function flushMaterialTemplates(save = false) {
+  if (save) {
+    materialTemplatePersistence.markDirty()
+  }
   await materialTemplatePersistence.flush()
 }
 
@@ -354,7 +385,7 @@ async function onCreateTemplate(name: string) {
   templates.value[name] = []
   selectedTemplate.value = name
   selectedBins.value = []
-  await flushTemplates()
+  await flushTemplates(true)
 }
 
 async function onCreateMaterialTemplate(name: string) {
@@ -364,7 +395,7 @@ async function onCreateMaterialTemplate(name: string) {
   materialTemplates.value[name] = []
   selectedMaterialTemplate.value = name
   selectedMaterialNodes.value = []
-  await flushMaterialTemplates()
+  await flushMaterialTemplates(true)
 }
 
 async function onDeleteTemplate(name: string) {
@@ -374,7 +405,7 @@ async function onDeleteTemplate(name: string) {
   delete templates.value[name]
   const keys = Object.keys(templates.value)
   selectedTemplate.value = keys.length > 0 ? keys[0] : null
-  await flushTemplates()
+  await flushTemplates(true)
 }
 
 async function onDeleteMaterialTemplate(name: string) {
@@ -384,7 +415,7 @@ async function onDeleteMaterialTemplate(name: string) {
   delete materialTemplates.value[name]
   const keys = Object.keys(materialTemplates.value)
   selectedMaterialTemplate.value = keys.length > 0 ? keys[0] : null
-  await flushMaterialTemplates()
+  await flushMaterialTemplates(true)
 }
 
 async function onRenameTemplate(oldName: string, newName: string) {
@@ -397,7 +428,7 @@ async function onRenameTemplate(oldName: string, newName: string) {
   templates.value[newName] = templates.value[oldName]
   delete templates.value[oldName]
   selectedTemplate.value = newName
-  await flushTemplates()
+  await flushTemplates(true)
 }
 
 async function onRenameMaterialTemplate(oldName: string, newName: string) {
@@ -410,7 +441,7 @@ async function onRenameMaterialTemplate(oldName: string, newName: string) {
   materialTemplates.value[newName] = materialTemplates.value[oldName]
   delete materialTemplates.value[oldName]
   selectedMaterialTemplate.value = newName
-  await flushMaterialTemplates()
+  await flushMaterialTemplates(true)
 }
 
 async function onUpdateBins(bins: BinNode[]) {
@@ -436,7 +467,7 @@ async function onCreateFromPreset(name: string, bins: BinNode[]) {
   templates.value[name] = bins
   selectedTemplate.value = name
   selectedBins.value = cloneForIpc(bins)
-  await flushTemplates()
+  await flushTemplates(true)
 }
 
 async function onCreateMaterialFromPreset(name: string, bins: MaterialTemplateNode[]) {
@@ -446,7 +477,7 @@ async function onCreateMaterialFromPreset(name: string, bins: MaterialTemplateNo
   materialTemplates.value[name] = bins
   selectedMaterialTemplate.value = name
   selectedMaterialNodes.value = cloneForIpc(bins)
-  await flushMaterialTemplates()
+  await flushMaterialTemplates(true)
 }
 
 async function onImportFolder(folders: { name: string; bins: BinNode[] }[]) {
@@ -470,7 +501,26 @@ async function onImportFolder(folders: { name: string; bins: BinNode[] }[]) {
     selectedBins.value = cloneForIpc(templates.value[lastTemplateName])
   }
 
-  await flushTemplates()
+  await flushTemplates(true)
+}
+
+function onAppDataImported(snapshot: AppDataSnapshot) {
+  templatePersistence.cancel()
+  materialTemplatePersistence.cancel()
+
+  templates.value = cloneForIpc(snapshot.templates)
+  const templateNames = Object.keys(snapshot.templates)
+  selectedTemplate.value = templateNames[0] ?? null
+  selectedBins.value = selectedTemplate.value ? cloneForIpc(snapshot.templates[selectedTemplate.value]) : []
+
+  materialTemplates.value = cloneForIpc(snapshot.materialTemplates)
+  const materialTemplateNames = Object.keys(snapshot.materialTemplates)
+  selectedMaterialTemplate.value = materialTemplateNames[0] ?? null
+  selectedMaterialNodes.value = selectedMaterialTemplate.value
+    ? cloneForIpc(snapshot.materialTemplates[selectedMaterialTemplate.value])
+    : []
+
+  projectConfig.value = hydrateProjectConfig(snapshot.projects, t)
 }
 
 async function onCreateMaterialBins(request: CreateMaterialBinsRequest) {
@@ -810,6 +860,22 @@ onUnmounted(() => {
             @import-folder="onImportFolder"
           />
         </div>
+
+        <!-- Material templates share the primary sidebar in planning mode. -->
+        <div v-else-if="isMaterialMode" class="flex-1 min-h-0 flex flex-col">
+          <TemplateList
+            :templates="materialTemplates"
+            :selected="selectedMaterialTemplate"
+            :import-enabled="false"
+            i18n-key-prefix="materialTemplates"
+            :presets="materialPresets"
+            @select="onSelectMaterialTemplate"
+            @create="onCreateMaterialTemplate"
+            @delete="onDeleteMaterialTemplate"
+            @rename="onRenameMaterialTemplate"
+            @create-from-preset="(name, bins) => onCreateMaterialFromPreset(name, bins as MaterialTemplateNode[])"
+          />
+        </div>
       </div>
 
       <!-- Right Content -->
@@ -822,21 +888,16 @@ onUnmounted(() => {
         @close="onCloseSettings"
         @set-accent="applyAccent"
         @set-theme-mode="applyTheme"
+        @app-data-imported="onAppDataImported"
       />
       <MaterialPlanningView
         v-else-if="isMaterialMode"
         ref="materialPlanningViewRef"
-        :templates="materialTemplates"
         :selected-template="selectedMaterialTemplate"
         :selected-nodes="selectedMaterialNodes"
         :resolve-connected="resolveStatus.connected && !!resolveStatus.projectName"
         :busy="isApplying"
         :timeline-info="timelineInfo"
-        @select-template="onSelectMaterialTemplate"
-        @create-template="onCreateMaterialTemplate"
-        @delete-template="onDeleteMaterialTemplate"
-        @rename-template="onRenameMaterialTemplate"
-        @create-from-preset="onCreateMaterialFromPreset"
         @update-nodes="onUpdateMaterialNodes"
         @create-material-bins="onCreateMaterialBins"
         @apply-markers="onApplyMaterialPlanMarkers"

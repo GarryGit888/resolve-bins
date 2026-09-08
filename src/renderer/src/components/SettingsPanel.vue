@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from '../i18n'
 import { createDefaultProjectConfig, hydrateProjectConfig } from '../project-defaults'
 import { duplicateParameter, validateProjectConfig } from '../project-settings'
-import type { ProjectTemplatesData, ProjectVariable, ProjectVariableType, ThemeAccent } from '@shared/types'
+import type { AppDataSnapshot, ProjectTemplatesData, ProjectVariable, ProjectVariableType, ThemeAccent } from '@shared/types'
 
 const { t } = useI18n()
 
@@ -18,9 +18,10 @@ const emit = defineEmits<{
   update: [config: ProjectTemplatesData]
   setAccent: [accent: ThemeAccent]
   setThemeMode: [mode: 'dark' | 'light']
+  appDataImported: [snapshot: AppDataSnapshot]
 }>()
 
-const activeTab = ref<'parameters' | 'general' | 'appearance'>('parameters')
+const activeTab = ref<'parameters' | 'general' | 'appearance' | 'data'>('parameters')
 const draft = ref<ProjectTemplatesData>(hydrateProjectConfig(props.config, t))
 const selectedParamId = ref<string | null>(null)
 const actionMessage = ref<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null)
@@ -107,7 +108,7 @@ function selectedParameter(): ProjectVariable | null {
   return draft.value.parameters.find((parameter) => parameter.id === selectedParamId.value) ?? null
 }
 
-function setActiveTab(tab: 'parameters' | 'general' | 'appearance') {
+function setActiveTab(tab: 'parameters' | 'general' | 'appearance' | 'data') {
   activeTab.value = tab
 }
 
@@ -289,6 +290,79 @@ async function exportConfig() {
   }
 }
 
+async function createDataBackup() {
+  try {
+    const result = await window.electronAPI.appData.createBackup()
+    if (result.success) {
+      setActionFeedback(t('projects.settings.dataBackupCreated', { path: result.path ?? '' }), 'success')
+      return
+    }
+
+    setActionFeedback(
+      t('projects.settings.dataBackupFailed', { error: result.error || t('messages.unknownError') }),
+      'error',
+      5200,
+    )
+  } catch (error) {
+    setActionFeedback(
+      t('projects.settings.dataBackupFailed', { error: error instanceof Error ? error.message : String(error) }),
+      'error',
+      5200,
+    )
+  }
+}
+
+async function exportApplicationData() {
+  try {
+    const result = await window.electronAPI.appData.export()
+    if (result.success) {
+      setActionFeedback(t('projects.settings.dataExported', { path: result.path ?? '' }), 'success')
+      return
+    }
+
+    setActionFeedback(
+      result.error === 'Export canceled'
+        ? t('projects.settings.dataExportCanceled')
+        : t('projects.settings.dataExportFailed', { error: result.error || t('messages.unknownError') }),
+      result.error === 'Export canceled' ? 'info' : 'error',
+      result.error === 'Export canceled' ? 2600 : 5200,
+    )
+  } catch (error) {
+    setActionFeedback(
+      t('projects.settings.dataExportFailed', { error: error instanceof Error ? error.message : String(error) }),
+      'error',
+      5200,
+    )
+  }
+}
+
+async function importApplicationData() {
+  try {
+    const result = await window.electronAPI.appData.import()
+    if (result.success && result.data) {
+      emit('appDataImported', result.data)
+      draft.value = hydrateProjectConfig(result.data.projects, t)
+      selectedParamId.value = null
+      setActionFeedback(t('projects.settings.dataImported', { path: result.backupPath ?? '' }), 'success', 5600)
+      return
+    }
+
+    setActionFeedback(
+      result.error === 'Import canceled'
+        ? t('projects.settings.dataImportCanceled')
+        : t('projects.settings.dataImportFailed', { error: result.error || t('messages.unknownError') }),
+      result.error === 'Import canceled' ? 'info' : 'error',
+      result.error === 'Import canceled' ? 2600 : 5200,
+    )
+  } catch (error) {
+    setActionFeedback(
+      t('projects.settings.dataImportFailed', { error: error instanceof Error ? error.message : String(error) }),
+      'error',
+      5200,
+    )
+  }
+}
+
 async function chooseFixedOutputPath() {
   const path = await window.electronAPI.projects.selectFolder()
   if (!path) {
@@ -382,6 +456,16 @@ function normalizeParameterType(parameter: ProjectVariable) {
             : 'text-app-muted border-transparent hover:text-app-text'"
         >
           <span class="settings-tab-label">{{ t('appearance.title') }}</span>
+        </button>
+        <button
+          @click="setActiveTab('data')"
+          type="button"
+          class="settings-tab-button settings-pressable px-3 py-2.5 text-xs font-medium border-b-2"
+          :class="activeTab === 'data'
+            ? 'is-current border-app-orange'
+            : 'text-app-muted border-transparent hover:text-app-text'"
+        >
+          <span class="settings-tab-label">{{ t('projects.settings.data') }}</span>
         </button>
       </div>
     </div>
@@ -628,19 +712,20 @@ function normalizeParameterType(parameter: ProjectVariable) {
 
             <div class="grid gap-3 md:grid-cols-2">
               <div class="rounded-xl border border-app-border bg-app-dark/40 p-3 space-y-2.5">
-                <label class="flex items-center justify-between gap-3 text-sm text-app-text">
-                  <span>{{ t('projects.settings.fixedOutputLocation') }}</span>
+                <div class="flex items-center justify-between gap-3 text-sm text-app-text">
+                  <span id="fixed-output-location-label">{{ t('projects.settings.fixedOutputLocation') }}</span>
                   <button
                     type="button"
                     role="switch"
                     :aria-checked="draft.general.fixedOutputLocation"
-                    class="settings-switch settings-pressable"
+                    aria-labelledby="fixed-output-location-label"
+                    class="settings-switch"
                     :class="{ 'is-on': draft.general.fixedOutputLocation }"
                     @click="toggleGeneralFlag('fixedOutputLocation')"
                   >
                     <span class="settings-switch-thumb"></span>
                   </button>
-                </label>
+                </div>
                 <div class="space-y-2">
                   <div
                     class="rounded-lg border px-3 py-2 text-sm text-app-text break-all"
@@ -673,58 +758,62 @@ function normalizeParameterType(parameter: ProjectVariable) {
               </div>
 
               <div class="rounded-xl border border-app-border bg-app-dark/40 p-3 space-y-2.5">
-                <label class="flex items-center justify-between gap-3 text-sm text-app-text">
-                  <span>{{ t('projects.settings.openFolderAfterCreate') }}</span>
+                <div class="flex items-center justify-between gap-3 text-sm text-app-text">
+                  <span id="open-folder-after-create-label">{{ t('projects.settings.openFolderAfterCreate') }}</span>
                   <button
                     type="button"
                     role="switch"
                     :aria-checked="draft.general.openFolderAfterCreate"
-                    class="settings-switch settings-pressable"
+                    aria-labelledby="open-folder-after-create-label"
+                    class="settings-switch"
                     :class="{ 'is-on': draft.general.openFolderAfterCreate }"
                     @click="toggleGeneralFlag('openFolderAfterCreate')"
                   >
                     <span class="settings-switch-thumb"></span>
                   </button>
-                </label>
-                <label class="flex items-center justify-between gap-3 text-sm text-app-text">
-                  <span>{{ t('projects.settings.preventOverwrite') }}</span>
+                </div>
+                <div class="flex items-center justify-between gap-3 text-sm text-app-text">
+                  <span id="prevent-overwrite-label">{{ t('projects.settings.preventOverwrite') }}</span>
                   <button
                     type="button"
                     role="switch"
                     :aria-checked="draft.general.preventOverwrite"
-                    class="settings-switch settings-pressable"
+                    aria-labelledby="prevent-overwrite-label"
+                    class="settings-switch"
                     :class="{ 'is-on': draft.general.preventOverwrite }"
                     @click="toggleGeneralFlag('preventOverwrite')"
                   >
                     <span class="settings-switch-thumb"></span>
                   </button>
-                </label>
-                <label class="flex items-center justify-between gap-3 text-sm text-app-text">
-                  <span>{{ t('projects.settings.strictNaming') }}</span>
+                </div>
+                <div class="flex items-center justify-between gap-3 text-sm text-app-text">
+                  <span id="strict-naming-label">{{ t('projects.settings.strictNaming') }}</span>
                   <button
                     type="button"
                     role="switch"
                     :aria-checked="draft.general.strictNaming"
-                    class="settings-switch settings-pressable"
+                    aria-labelledby="strict-naming-label"
+                    class="settings-switch"
                     :class="{ 'is-on': draft.general.strictNaming }"
                     @click="toggleGeneralFlag('strictNaming')"
                   >
                     <span class="settings-switch-thumb"></span>
                   </button>
-                </label>
-                <label class="flex items-center justify-between gap-3 text-sm text-app-text">
-                  <span>{{ t('projects.settings.autoRenameTemplateFiles') }}</span>
+                </div>
+                <div class="flex items-center justify-between gap-3 text-sm text-app-text">
+                  <span id="auto-rename-template-files-label">{{ t('projects.settings.autoRenameTemplateFiles') }}</span>
                   <button
                     type="button"
                     role="switch"
                     :aria-checked="draft.general.autoRenameTemplateFiles"
-                    class="settings-switch settings-pressable"
+                    aria-labelledby="auto-rename-template-files-label"
+                    class="settings-switch"
                     :class="{ 'is-on': draft.general.autoRenameTemplateFiles }"
                     @click="toggleGeneralFlag('autoRenameTemplateFiles')"
                   >
                     <span class="settings-switch-thumb"></span>
                   </button>
-                </label>
+                </div>
               </div>
             </div>
 
@@ -756,6 +845,61 @@ function normalizeParameterType(parameter: ProjectVariable) {
                 <p class="text-[11px]" :class="hasIssue('general', 'separator') ? 'text-app-error' : 'text-app-muted'">
                   {{ hasIssue('general', 'separator') ? t('projects.settings.validationSeparator') : t('projects.settings.separatorHint') }}
                 </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="activeTab === 'data'">
+        <div class="flex-1 min-h-0 overflow-auto p-4">
+          <div class="max-w-2xl space-y-4">
+            <div>
+              <p class="text-sm text-app-text">{{ t('projects.settings.dataTitle') }}</p>
+              <p class="mt-1 text-[11px] text-app-muted">{{ t('projects.settings.dataHint') }}</p>
+            </div>
+
+            <div class="rounded-xl border border-app-border bg-app-dark/40 divide-y divide-app-border">
+              <div class="flex items-center justify-between gap-4 p-4">
+                <div class="min-w-0">
+                  <p class="text-sm text-app-text">{{ t('projects.settings.dataBackup') }}</p>
+                  <p class="mt-1 text-[11px] text-app-muted">{{ t('projects.settings.dataBackupHint') }}</p>
+                </div>
+                <button
+                  @click="createDataBackup"
+                  type="button"
+                  class="settings-pressable flex-shrink-0 px-3 py-1.5 text-xs rounded-lg border border-app-border bg-app-gray hover:bg-app-gray/80 text-app-text"
+                >
+                  {{ t('projects.settings.dataBackupAction') }}
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 p-4">
+                <div class="min-w-0">
+                  <p class="text-sm text-app-text">{{ t('projects.settings.dataExport') }}</p>
+                  <p class="mt-1 text-[11px] text-app-muted">{{ t('projects.settings.dataExportHint') }}</p>
+                </div>
+                <button
+                  @click="exportApplicationData"
+                  type="button"
+                  class="settings-pressable flex-shrink-0 px-3 py-1.5 text-xs rounded-lg border border-app-border bg-app-gray hover:bg-app-gray/80 text-app-text"
+                >
+                  {{ t('projects.settings.dataExportAction') }}
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 p-4">
+                <div class="min-w-0">
+                  <p class="text-sm text-app-text">{{ t('projects.settings.dataImport') }}</p>
+                  <p class="mt-1 text-[11px] text-app-muted">{{ t('projects.settings.dataImportHint') }}</p>
+                </div>
+                <button
+                  @click="importApplicationData"
+                  type="button"
+                  class="settings-pressable flex-shrink-0 px-3 py-1.5 text-xs rounded-lg border border-app-orange/50 bg-app-orange/15 hover:bg-app-orange/25 text-app-orange"
+                >
+                  {{ t('projects.settings.dataImportAction') }}
+                </button>
               </div>
             </div>
           </div>

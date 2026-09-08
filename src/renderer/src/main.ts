@@ -3,8 +3,11 @@ import App from './App.vue'
 import './styles/main.css'
 import type {
   ApplyTimelinePlanRequest,
+  AppDataImportResult,
+  AppDataSnapshot,
   CreateMaterialBinsRequest,
   FileOperationResult,
+  FolderImportData,
   MaterialTemplatesData,
   ProjectTemplatesData,
   ResolveTimelineInfo,
@@ -76,6 +79,29 @@ async function exportJsonFile(filename: string, payload: unknown): Promise<FileO
 
 if (!window.electronAPI) {
   window.electronAPI = {
+    appData: {
+      createBackup: async () => ({ success: false, error: 'Automatic backup is only available in Electron' }),
+      export: async () => exportJsonFile('resolve-bins-backup.json', {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        templates: readJson<TemplatesData>(browserStorageKeys.templates, {}),
+        materialTemplates: readJson<MaterialTemplatesData>(browserStorageKeys.materialTemplates, {}),
+        projects: readJson<ProjectTemplatesData>(browserStorageKeys.projects, {
+          instances: [], parameters: [], general: {
+            fixedOutputLocation: false, fixedOutputPath: '', openFolderAfterCreate: false, strictNaming: false,
+            preventOverwrite: true, autoRenameTemplateFiles: true, dateFormat: '%Y%m%d', separator: '_',
+          }, histories: {}, lastOutputPath: '', lastResolveTemplateName: '',
+        }),
+      } satisfies AppDataSnapshot),
+      import: async (): Promise<AppDataImportResult> => {
+        const data = await importJsonFile<AppDataSnapshot>()
+        if (!data) return { success: false, error: 'Import canceled' }
+        if (data.version !== 1 || !data.templates || !data.materialTemplates || !data.projects) {
+          return { success: false, error: 'This file is not a compatible Resolve Bins backup' }
+        }
+        return { success: true, data }
+      },
+    },
     window: {
       setAlwaysOnTop: async () => false,
     },
@@ -118,6 +144,7 @@ if (!window.electronAPI) {
     },
     fs: {
       readFolder: async () => [],
+      selectFolders: async (): Promise<FolderImportData[]> => [],
       getPathForFile: (file: File) => file.name,
     },
     projects: {

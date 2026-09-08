@@ -9,6 +9,11 @@ function toPlainIpcPayload(value) {
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  appData: {
+    createBackup: () => ipcRenderer.invoke('app-data:create-backup'),
+    export: () => ipcRenderer.invoke('app-data:export'),
+    import: () => ipcRenderer.invoke('app-data:import'),
+  },
   window: {
     setAlwaysOnTop: (enabled) => ipcRenderer.invoke('window:set-always-on-top', Boolean(enabled)),
   },
@@ -29,6 +34,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   fs: {
     readFolder: (folderPath) => ipcRenderer.invoke('fs:read-folder', folderPath),
+    selectFolders: () => ipcRenderer.invoke('fs:select-folders'),
     getPathForFile: (file) => webUtils.getPathForFile(file),
   },
   projects: {

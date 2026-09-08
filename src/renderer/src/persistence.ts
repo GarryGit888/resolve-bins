@@ -24,6 +24,7 @@ export function withCommittedTemplateSelection(
 
 export function createDebouncedPersistence(task: () => Promise<void>) {
   let timerId: ReturnType<typeof globalThis.setTimeout> | null = null
+  let isDirty = false
 
   const clearTimer = () => {
     if (timerId) {
@@ -32,17 +33,30 @@ export function createDebouncedPersistence(task: () => Promise<void>) {
     }
   }
 
+  const flush = async () => {
+    clearTimer()
+    if (!isDirty) {
+      return
+    }
+
+    await task()
+    isDirty = false
+  }
+
   return {
     schedule(delay = 400) {
+      isDirty = true
       clearTimer()
       timerId = globalThis.setTimeout(() => {
         timerId = null
-        void task()
+        void flush()
       }, delay)
     },
+    markDirty() {
+      isDirty = true
+    },
     async flush() {
-      clearTimer()
-      await task()
+      await flush()
     },
     cancel() {
       clearTimer()

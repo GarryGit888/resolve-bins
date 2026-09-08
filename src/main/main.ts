@@ -9,6 +9,12 @@ const __dirname = path.dirname(__filename)
 const isDev = !app.isPackaged
 const devServerUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173'
 
+// Keep source DEV state isolated from the installed app. This prevents a test
+// session from reading or overwriting a user's production templates.
+if (isDev) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'resolve-bins-dev'))
+}
+
 let mainWindow: BrowserWindow | null = null
 
 function createWindow() {

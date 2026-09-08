@@ -60,6 +60,21 @@ export function useSelection() {
     lastSelectedPath.value = null
   }
 
+  function setSelection(paths: number[][], additive = false) {
+    if (!additive) {
+      selectedPaths.value.clear()
+    }
+
+    for (const path of paths) {
+      selectedPaths.value.add(pathToKey(path))
+    }
+
+    const lastPath = paths[paths.length - 1]
+    if (lastPath) {
+      lastSelectedPath.value = pathToKey(lastPath)
+    }
+  }
+
   function setBins(newBins: BinNode[]) {
     bins.value = newBins
   }
@@ -118,6 +133,7 @@ export function useSelection() {
     selectNode,
     selectAll,
     clearSelection,
+    setSelection,
     getSelectedCount,
     getSelectedPaths,
     setBins,
