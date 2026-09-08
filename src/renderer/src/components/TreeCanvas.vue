@@ -12,11 +12,13 @@ const { t } = useI18n()
 const props = defineProps<{
   bins: BinNode[]
   templateName: string | null
+  externalDropTarget?: string
 }>()
 
 const emit = defineEmits<{
   update: [bins: BinNode[]]
   apply: []
+  externalDrop: [node: BinNode, path: number[], clientX: number]
 }>()
 
 const contextMenu = ref<{ x: number; y: number; path: number[] | null } | null>(null)
@@ -316,8 +318,18 @@ function insertNodeAtPath(bins: BinNode[], path: number[], node: BinNode) {
   current.splice(lastIndex, 0, node)
 }
 
-function handleDrop() {
+function handleDrop(event: MouseEvent) {
   if (!dragState.sourcePath || !dragState.dropPosition) return
+
+  if (props.externalDropTarget) {
+    const externalTarget = document.elementFromPoint(event.clientX, event.clientY)?.closest(props.externalDropTarget)
+    if (externalTarget && dragState.sourceNode) {
+      emit('externalDrop', cloneBins([dragState.sourceNode])[0], [...dragState.sourcePath], event.clientX)
+      dragState.sourcePath = null
+      dragState.sourceNode = null
+      return
+    }
+  }
 
   const newBins = cloneBins(currentBinsSnapshot.value)
   const sourcePath = dragState.sourcePath

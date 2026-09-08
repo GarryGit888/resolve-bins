@@ -9,6 +9,7 @@ import type {
   FileOperationResult,
   FolderImportData,
   MaterialTemplatesData,
+  MaterialTimelinePlansData,
   ProjectTemplatesData,
   ResolveTimelineInfo,
   TemplatesData,
@@ -17,6 +18,7 @@ import type {
 const browserStorageKeys = {
   templates: 'resolve-bins.browser.templates',
   materialTemplates: 'resolve-bins.browser.material-templates',
+  materialTimelinePlans: 'resolve-bins.browser.material-timeline-plans',
   projects: 'resolve-bins.browser.projects',
 }
 
@@ -86,6 +88,7 @@ if (!window.electronAPI) {
         exportedAt: new Date().toISOString(),
         templates: readJson<TemplatesData>(browserStorageKeys.templates, {}),
         materialTemplates: readJson<MaterialTemplatesData>(browserStorageKeys.materialTemplates, {}),
+        materialTimelinePlans: readJson<MaterialTimelinePlansData>(browserStorageKeys.materialTimelinePlans, {}),
         projects: readJson<ProjectTemplatesData>(browserStorageKeys.projects, {
           instances: [], parameters: [], general: {
             fixedOutputLocation: false, fixedOutputPath: '', openFolderAfterCreate: false, strictNaming: false,
@@ -116,6 +119,13 @@ if (!window.electronAPI) {
       load: async () => readJson<MaterialTemplatesData>(browserStorageKeys.materialTemplates, {}),
       save: async (data: MaterialTemplatesData) => {
         writeJson(browserStorageKeys.materialTemplates, data)
+        return true
+      },
+    },
+    materialTimelinePlans: {
+      load: async () => readJson<MaterialTimelinePlansData>(browserStorageKeys.materialTimelinePlans, {}),
+      save: async (data: MaterialTimelinePlansData) => {
+        writeJson(browserStorageKeys.materialTimelinePlans, data)
         return true
       },
     },

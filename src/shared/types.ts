@@ -47,6 +47,19 @@ export interface MaterialPlanSegment {
   sourcePath: string[]
 }
 
+export interface MaterialTimelinePlan {
+  id: string
+  name: string
+  templateName: string
+  segments: MaterialPlanSegment[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface MaterialTimelinePlansData {
+  [templateName: string]: MaterialTimelinePlan[]
+}
+
 export interface ResolveTimelineInfo {
   connected: boolean
   projectName: string | null
@@ -152,6 +165,7 @@ export interface AppDataSnapshot {
   exportedAt: string
   templates: TemplatesData
   materialTemplates: MaterialTemplatesData
+  materialTimelinePlans?: MaterialTimelinePlansData
   projects: ProjectTemplatesData
 }
 
@@ -174,6 +188,8 @@ export interface IPCChannels {
   'templates:save': (data: TemplatesData) => Promise<boolean>
   'material-templates:load': () => Promise<MaterialTemplatesData>
   'material-templates:save': (data: MaterialTemplatesData) => Promise<boolean>
+  'material-timeline-plans:load': () => Promise<MaterialTimelinePlansData>
+  'material-timeline-plans:save': (data: MaterialTimelinePlansData) => Promise<boolean>
   'fs:select-folders': () => Promise<FolderImportData[]>
   'resolve:apply': (templateName: string, bins: BinNode[]) => Promise<{ success: boolean; error?: string }>
   'resolve:check-status': () => Promise<ResolveStatus>

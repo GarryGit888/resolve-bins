@@ -25,6 +25,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     load: () => ipcRenderer.invoke('material-templates:load'),
     save: (data) => ipcRenderer.invoke('material-templates:save', toPlainIpcPayload(data)),
   },
+  materialTimelinePlans: {
+    load: () => ipcRenderer.invoke('material-timeline-plans:load'),
+    save: (data) => ipcRenderer.invoke('material-timeline-plans:save', toPlainIpcPayload(data)),
+  },
   resolve: {
     apply: (templateName, bins) => ipcRenderer.invoke('resolve:apply', templateName, toPlainIpcPayload(bins)),
     checkStatus: () => ipcRenderer.invoke('resolve:check-status'),

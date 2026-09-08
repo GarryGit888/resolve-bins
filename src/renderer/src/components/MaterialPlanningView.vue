@@ -4,26 +4,26 @@ import TreeCanvas from './TreeCanvas.vue'
 import { useI18n } from '../i18n'
 import {
   allocateSegmentFrames,
-  extractMaterialSegments,
   formatDurationSeconds,
   getResolveMarkerColorHex,
+  insertMaterialPlanSegment,
   normalizeSegmentRatios,
   RESOLVE_MARKER_PALETTE,
-  reconcileMaterialPlanSegments,
   resizeAdjacentSegments,
 } from '@shared/material-planning'
 import type {
   ApplyTimelinePlanRequest,
   CreateMaterialBinsRequest,
-  MaterialPlanLevelMode,
   MaterialPlanSegment,
   MaterialTemplateNode,
+  MaterialTimelinePlan,
   ResolveTimelineInfo,
 } from '@shared/types'
 
 const props = defineProps<{
   selectedTemplate: string | null
   selectedNodes: MaterialTemplateNode[]
+  plans: MaterialTimelinePlan[]
   resolveConnected: boolean
   busy: boolean
   timelineInfo: ResolveTimelineInfo
@@ -31,6 +31,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   updateNodes: [nodes: MaterialTemplateNode[]]
+  updatePlans: [plans: MaterialTimelinePlan[]]
   createMaterialBins: [request: CreateMaterialBinsRequest]
   applyMarkers: [request: ApplyTimelinePlanRequest]
   refreshTimeline: []
@@ -40,32 +41,19 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const parentBinName = ref('')
-const levelMode = ref<MaterialPlanLevelMode>('root')
-const levelNumber = ref(1)
-const planSegments = ref<MaterialPlanSegment[]>([])
+const selectedPlanId = ref<string | null>(null)
+const isCreatingPlan = ref(false)
+const newPlanName = ref('')
 const draggingHandleIndex = ref<number | null>(null)
 const dragBounds = ref<{ left: number; width: number } | null>(null)
+const draggingSegmentIndex = ref<number | null>(null)
+const dropSegmentIndex = ref<number | null>(null)
 const splitRatio = ref(Number(localStorage.getItem('materialPlanning.splitRatio')) || 0.44)
 const colorMenu = ref<{ segmentId: string; x: number; y: number } | null>(null)
 const resizingPanels = ref(false)
 
-const levelOptions = computed(() => {
-  const options = [{ label: t('materialPlanning.levelModes.root'), value: 'root' as const }]
-  options.push({ label: t('materialPlanning.levelModes.level'), value: 'level' as const })
-  options.push({ label: t('materialPlanning.levelModes.leaf'), value: 'leaf' as const })
-  return options
-})
-
-const segmentSources = computed(() => {
-  const zeroBasedLevel = Math.max(0, levelNumber.value - 1)
-  return extractMaterialSegments(
-    props.selectedNodes,
-    levelMode.value,
-    levelMode.value === 'level' ? zeroBasedLevel : undefined,
-  )
-})
-
-const normalizedSegments = computed(() => normalizeSegmentRatios(planSegments.value))
+const selectedPlan = computed(() => props.plans.find((plan) => plan.id === selectedPlanId.value) ?? null)
+const normalizedSegments = computed(() => normalizeSegmentRatios(selectedPlan.value?.segments ?? []))
 
 const frameSegments = computed(() => {
   if (props.timelineInfo.startFrame === null || props.timelineInfo.totalFrames === null) {
@@ -95,13 +83,11 @@ const canApplyMarkers = computed(() => {
     && !props.busy
   })
 
-watch(
-  [segmentSources, () => props.selectedTemplate] as const,
-  ([sources]) => {
-    planSegments.value = reconcileMaterialPlanSegments(sources, planSegments.value)
-  },
-  { immediate: true },
-)
+watch([() => props.selectedTemplate, () => props.plans] as const, () => {
+  if (!props.plans.some((plan) => plan.id === selectedPlanId.value)) {
+    selectedPlanId.value = props.plans[0]?.id ?? null
+  }
+}, { immediate: true, deep: true })
 
 watch(
   () => props.selectedTemplate,
@@ -137,18 +123,100 @@ function onCreateBins() {
 }
 
 function onApplyMarkers() {
-  if (!props.selectedTemplate) {
+  if (!props.selectedTemplate || !selectedPlan.value) {
     return
   }
 
   emit('applyMarkers', {
     templateName: props.selectedTemplate,
-    levelMode: levelMode.value,
-    level: levelMode.value === 'level' ? Math.max(0, levelNumber.value - 1) : undefined,
+    levelMode: 'root',
     segments: JSON.parse(JSON.stringify(normalizedSegments.value)),
     overwriteExisting: true,
     markerColor: '',
   })
+}
+
+function createPlanId() {
+  return typeof crypto?.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `plan-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function createSegmentId() {
+  return `segment-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function startCreatePlan() {
+  newPlanName.value = ''
+  isCreatingPlan.value = true
+}
+
+function createPlan() {
+  if (!props.selectedTemplate) return
+  const name = newPlanName.value.trim()
+  if (!name) return
+  const now = new Date().toISOString()
+  const plan: MaterialTimelinePlan = {
+    id: createPlanId(),
+    name,
+    templateName: props.selectedTemplate,
+    segments: [],
+    createdAt: now,
+    updatedAt: now,
+  }
+  emit('updatePlans', [...props.plans, plan])
+  selectedPlanId.value = plan.id
+  isCreatingPlan.value = false
+}
+
+function deleteSelectedPlan() {
+  if (!selectedPlan.value) return
+  const nextPlans = props.plans.filter((plan) => plan.id !== selectedPlan.value?.id)
+  selectedPlanId.value = nextPlans[0]?.id ?? null
+  emit('updatePlans', nextPlans)
+}
+
+function commitSegments(segments: MaterialPlanSegment[]) {
+  if (!selectedPlan.value) return
+  const now = new Date().toISOString()
+  emit('updatePlans', props.plans.map((plan) => plan.id === selectedPlan.value?.id
+    ? { ...plan, segments: normalizeSegmentRatios(segments), updatedAt: now }
+    : plan))
+}
+
+function getSourcePath(path: number[]): string[] {
+  const names: string[] = []
+  let nodes = props.selectedNodes
+  for (const index of path) {
+    const node = nodes[index]
+    if (!node) break
+    names.push(node.name)
+    nodes = node.children
+  }
+  return names
+}
+
+function onExternalDrop(node: MaterialTemplateNode, path: number[], clientX: number) {
+  if (!selectedPlan.value) return
+  const bar = document.querySelector<HTMLElement>('[data-material-timeline-drop]')
+  const rect = bar?.getBoundingClientRect()
+  const position = rect ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) : 1
+  let cursor = 0
+  let insertionIndex = normalizedSegments.value.length
+  for (let index = 0; index < normalizedSegments.value.length; index += 1) {
+    cursor += normalizedSegments.value[index].ratio
+    if (position <= cursor) {
+      insertionIndex = index + (position > cursor - normalizedSegments.value[index].ratio / 2 ? 1 : 0)
+      break
+    }
+  }
+  commitSegments(insertMaterialPlanSegment(normalizedSegments.value, {
+    id: createSegmentId(),
+    name: node.name,
+    color: node.color || RESOLVE_MARKER_PALETTE[normalizedSegments.value.length % RESOLVE_MARKER_PALETTE.length].name,
+    ratio: 0,
+    sourcePath: getSourcePath(path),
+  }, insertionIndex))
 }
 
 function triggerPrimaryAction() {
@@ -177,7 +245,7 @@ function handleResizeMove(event: MouseEvent) {
 
   const index = draggingHandleIndex.value
   const bounds = dragBounds.value
-  const normalized = normalizeSegmentRatios(planSegments.value)
+  const normalized = normalizedSegments.value
   let cumulativeLeft = 0
   for (let i = 0; i < index; i += 1) {
     cumulativeLeft += normalized[i].ratio
@@ -186,7 +254,7 @@ function handleResizeMove(event: MouseEvent) {
   const pairTotal = normalized[index].ratio + normalized[index + 1].ratio
   const cursorRatio = (event.clientX - bounds.left) / bounds.width
   const nextLeftRatio = cursorRatio - cumulativeLeft
-  planSegments.value = resizeAdjacentSegments(normalized, index, nextLeftRatio)
+  commitSegments(resizeAdjacentSegments(normalized, index, nextLeftRatio))
 }
 
 function stopResize() {
@@ -207,12 +275,49 @@ function openColorMenu(event: MouseEvent, segmentId: string) {
 }
 
 function setSegmentColor(segmentId: string, colorName: string) {
-  planSegments.value = planSegments.value.map((segment) =>
+  commitSegments(normalizedSegments.value.map((segment) =>
     segment.id === segmentId
       ? { ...segment, color: colorName }
       : segment,
-  )
+  ))
   colorMenu.value = null
+}
+
+function deleteSegment(segmentId: string) {
+  commitSegments(normalizedSegments.value.filter((segment) => segment.id !== segmentId))
+}
+
+function startSegmentReorder(event: MouseEvent, index: number) {
+  if ((event.target as HTMLElement).closest('button')) return
+  draggingSegmentIndex.value = index
+  window.addEventListener('mousemove', handleSegmentReorder)
+  window.addEventListener('mouseup', stopSegmentReorder)
+}
+
+function handleSegmentReorder(event: MouseEvent) {
+  const bar = document.querySelector<HTMLElement>('[data-material-timeline-drop]')
+  if (draggingSegmentIndex.value === null || !bar) return
+  const rect = bar.getBoundingClientRect()
+  const position = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+  let cursor = 0
+  dropSegmentIndex.value = normalizedSegments.value.length - 1
+  normalizedSegments.value.forEach((segment, index) => {
+    cursor += segment.ratio
+    if (position <= cursor) dropSegmentIndex.value = index
+  })
+}
+
+function stopSegmentReorder() {
+  if (draggingSegmentIndex.value !== null && dropSegmentIndex.value !== null && draggingSegmentIndex.value !== dropSegmentIndex.value) {
+    const next = [...normalizedSegments.value]
+    const [segment] = next.splice(draggingSegmentIndex.value, 1)
+    next.splice(dropSegmentIndex.value, 0, segment)
+    commitSegments(next)
+  }
+  draggingSegmentIndex.value = null
+  dropSegmentIndex.value = null
+  window.removeEventListener('mousemove', handleSegmentReorder)
+  window.removeEventListener('mouseup', stopSegmentReorder)
 }
 
 function handleWindowClick() {
@@ -251,6 +356,7 @@ defineExpose({
 
 onBeforeUnmount(() => {
   stopResize()
+  stopSegmentReorder()
   stopPanelResize()
   window.removeEventListener('click', handleWindowClick)
 })

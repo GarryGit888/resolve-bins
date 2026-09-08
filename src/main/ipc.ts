@@ -11,7 +11,7 @@ import {
   normalizeProjectTemplatesData,
   resolveProjectTemplateStructure,
 } from '../shared/project-panel.js'
-import { normalizeMaterialTemplatesData } from '../shared/material-planning.js'
+import { normalizeMaterialTemplatesData, normalizeMaterialTimelinePlansData } from '../shared/material-planning.js'
 import type {
   ApplyTimelinePlanRequest,
   AppDataImportResult,
@@ -21,6 +21,7 @@ import type {
   FileOperationResult,
   FolderImportData,
   MaterialTemplatesData,
+  MaterialTimelinePlansData,
   ProjectCreateRequest,
   ProjectGenerateResult,
   ProjectTemplatesData,
@@ -50,6 +51,11 @@ function getProjectsPath(): string {
 function getMaterialTemplatesPath(): string {
   const userData = app.getPath('userData')
   return path.join(userData, 'material-templates.json')
+}
+
+function getMaterialTimelinePlansPath(): string {
+  const userData = app.getPath('userData')
+  return path.join(userData, 'material-timeline-plans.json')
 }
 
 function formatBackupTimestamp(date = new Date()): string {
@@ -88,6 +94,23 @@ async function saveMaterialTemplates(data: MaterialTemplatesData): Promise<boole
   const filePath = getMaterialTemplatesPath()
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   await fs.writeFile(filePath, JSON.stringify(normalizeMaterialTemplatesData(data), null, 2), 'utf-8')
+  return true
+}
+
+async function loadMaterialTimelinePlans(): Promise<MaterialTimelinePlansData> {
+  const filePath = getMaterialTimelinePlansPath()
+  try {
+    const data = await fs.readFile(filePath, 'utf-8')
+    return normalizeMaterialTimelinePlansData(JSON.parse(data))
+  } catch {
+    return {}
+  }
+}
+
+async function saveMaterialTimelinePlans(data: MaterialTimelinePlansData): Promise<boolean> {
+  const filePath = getMaterialTimelinePlansPath()
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  await fs.writeFile(filePath, JSON.stringify(normalizeMaterialTimelinePlansData(data), null, 2), 'utf-8')
   return true
 }
 
@@ -146,6 +169,7 @@ function normalizeTemplatesData(value: unknown): TemplatesData {
 function createAppDataSnapshot(
   templates: TemplatesData,
   materialTemplates: MaterialTemplatesData,
+  materialTimelinePlans: MaterialTimelinePlansData,
   projects: ProjectTemplatesData,
 ): AppDataSnapshot {
   return {
@@ -153,6 +177,7 @@ function createAppDataSnapshot(
     exportedAt: new Date().toISOString(),
     templates: normalizeTemplatesData(templates),
     materialTemplates: normalizeTemplatesData(materialTemplates),
+    materialTimelinePlans: normalizeMaterialTimelinePlansData(materialTimelinePlans),
     projects: normalizeProjectTemplatesData(projects),
   }
 }
@@ -161,6 +186,7 @@ async function loadAppDataSnapshot(): Promise<AppDataSnapshot> {
   return createAppDataSnapshot(
     await loadTemplates(),
     await loadMaterialTemplates(),
+    await loadMaterialTimelinePlans(),
     await loadProjectTemplates(),
   )
 }
@@ -178,6 +204,7 @@ function parseAppDataSnapshot(value: unknown): AppDataSnapshot {
   return createAppDataSnapshot(
     record.templates as TemplatesData,
     record.materialTemplates as MaterialTemplatesData,
+    record.materialTimelinePlans as MaterialTimelinePlansData | undefined ?? {},
     record.projects as ProjectTemplatesData,
   )
 }
@@ -220,6 +247,7 @@ async function importAppData(): Promise<AppDataImportResult> {
   await Promise.all([
     saveTemplates(imported.templates),
     saveMaterialTemplates(imported.materialTemplates),
+    saveMaterialTimelinePlans(imported.materialTimelinePlans ?? {}),
     saveProjectTemplates(imported.projects),
   ])
 
@@ -686,6 +714,14 @@ export function setupIPC() {
 
   ipcMain.handle('material-templates:save', async (_, data: MaterialTemplatesData) => {
     return await saveMaterialTemplates(data)
+  })
+
+  ipcMain.handle('material-timeline-plans:load', async () => {
+    return await loadMaterialTimelinePlans()
+  })
+
+  ipcMain.handle('material-timeline-plans:save', async (_, data: MaterialTimelinePlansData) => {
+    return await saveMaterialTimelinePlans(data)
   })
 
   ipcMain.handle('resolve:apply', async (_, templateName: string, bins: BinNode[]) => {

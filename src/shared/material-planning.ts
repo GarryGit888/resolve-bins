@@ -2,6 +2,8 @@ import type {
   MaterialPlanLevelMode,
   MaterialPlanSegment,
   MaterialTemplateNode,
+  MaterialTimelinePlan,
+  MaterialTimelinePlansData,
 } from './types.js'
 
 export const RESOLVE_MARKER_PALETTE = [
@@ -44,6 +46,46 @@ export function normalizeMaterialTemplatesData(
   return Object.fromEntries(
     Object.entries(data).map(([key, nodes]) => [key, normalizeMaterialNodes(nodes)]),
   )
+}
+
+export function normalizeMaterialTimelinePlansData(
+  data: Partial<Record<string, MaterialTimelinePlan[]>> | null | undefined,
+): MaterialTimelinePlansData {
+  if (!data || typeof data !== 'object') {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(data).map(([templateName, plans]) => [
+      templateName,
+      Array.isArray(plans)
+        ? plans.flatMap((plan) => normalizeMaterialTimelinePlan(plan, templateName) ? [normalizeMaterialTimelinePlan(plan, templateName)!] : [])
+        : [],
+    ]),
+  )
+}
+
+export function normalizeMaterialTimelinePlan(
+  plan: Partial<MaterialTimelinePlan> | null | undefined,
+  templateName: string,
+): MaterialTimelinePlan | null {
+  if (!plan || typeof plan !== 'object' || typeof plan.name !== 'string' || !plan.name.trim()) {
+    return null
+  }
+
+  const now = new Date().toISOString()
+  const segments = Array.isArray(plan.segments)
+    ? plan.segments.flatMap((segment, index) => normalizeMaterialPlanSegment(segment, index) ? [normalizeMaterialPlanSegment(segment, index)!] : [])
+    : []
+
+  return {
+    id: typeof plan.id === 'string' && plan.id ? plan.id : `plan-${Date.now()}`,
+    name: plan.name.trim(),
+    templateName,
+    segments: normalizeSegmentRatios(segments),
+    createdAt: typeof plan.createdAt === 'string' ? plan.createdAt : now,
+    updatedAt: typeof plan.updatedAt === 'string' ? plan.updatedAt : now,
+  }
 }
 
 export function normalizeMaterialNodes(nodes: MaterialTemplateNode[] | undefined): MaterialTemplateNode[] {
@@ -168,6 +210,24 @@ export function normalizeSegmentRatios(segments: MaterialPlanSegment[]): Materia
   }))
 }
 
+export function insertMaterialPlanSegment(
+  segments: MaterialPlanSegment[],
+  segment: MaterialPlanSegment,
+  insertionIndex: number,
+): MaterialPlanSegment[] {
+  const normalized = normalizeSegmentRatios(segments)
+  const index = clamp(Math.round(insertionIndex), 0, normalized.length)
+
+  if (normalized.length === 0) {
+    return [{ ...segment, ratio: 1 }]
+  }
+
+  const insertedRatio = Math.min(0.2, 1 / (normalized.length + 1))
+  const scaled = normalized.map((item) => ({ ...item, ratio: item.ratio * (1 - insertedRatio) }))
+  scaled.splice(index, 0, { ...segment, ratio: insertedRatio })
+  return normalizeSegmentRatios(scaled)
+}
+
 export function resizeAdjacentSegments(
   segments: MaterialPlanSegment[],
   leftIndex: number,
@@ -270,6 +330,26 @@ export function normalizeResolveMarkerColor(color: string | null | undefined, fa
 
 function buildSegmentId(path: string[], index: number): string {
   return `${path.join('>')}::${index}`
+}
+
+function normalizeMaterialPlanSegment(segment: Partial<MaterialPlanSegment> | null | undefined, index: number): MaterialPlanSegment | null {
+  if (!segment || typeof segment !== 'object' || typeof segment.name !== 'string' || !segment.name.trim()) {
+    return null
+  }
+
+  const sourcePath = Array.isArray(segment.sourcePath)
+    ? segment.sourcePath.filter((part): part is string => typeof part === 'string')
+    : [segment.name]
+
+  return {
+    id: typeof segment.id === 'string' && segment.id ? segment.id : `segment-${index + 1}`,
+    name: segment.name.trim(),
+    color: normalizeResolveMarkerColor(segment.color, index),
+    ratio: typeof segment.ratio === 'number' && Number.isFinite(segment.ratio)
+      ? Math.max(0, segment.ratio)
+      : 0,
+    sourcePath,
+  }
 }
 
 function clamp(value: number, min: number, max: number) {

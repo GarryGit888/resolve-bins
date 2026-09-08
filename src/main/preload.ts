@@ -8,6 +8,7 @@ import type {
   FileOperationResult,
   FolderImportData,
   MaterialTemplatesData,
+  MaterialTimelinePlansData,
   ProjectCreateRequest,
   ProjectGenerateResult,
   ProjectTemplatesData,
@@ -45,6 +46,11 @@ try {
       load: (): Promise<MaterialTemplatesData> => ipcRenderer.invoke('material-templates:load'),
       save: (data: MaterialTemplatesData): Promise<boolean> =>
         ipcRenderer.invoke('material-templates:save', toPlainIpcPayload(data)),
+    },
+    materialTimelinePlans: {
+      load: (): Promise<MaterialTimelinePlansData> => ipcRenderer.invoke('material-timeline-plans:load'),
+      save: (data: MaterialTimelinePlansData): Promise<boolean> =>
+        ipcRenderer.invoke('material-timeline-plans:save', toPlainIpcPayload(data)),
     },
     resolve: {
       apply: (templateName: string, bins: BinNode[]): Promise<{ success: boolean; error?: string }> =>
@@ -97,6 +103,10 @@ declare global {
       materialTemplates: {
         load: () => Promise<MaterialTemplatesData>
         save: (data: MaterialTemplatesData) => Promise<boolean>
+      }
+      materialTimelinePlans: {
+        load: () => Promise<MaterialTimelinePlansData>
+        save: (data: MaterialTimelinePlansData) => Promise<boolean>
       }
       resolve: {
         apply: (templateName: string, bins: BinNode[]) => Promise<{ success: boolean; error?: string }>

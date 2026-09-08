@@ -18,6 +18,8 @@ import type {
   CreateMaterialBinsRequest,
   MaterialTemplateNode,
   MaterialTemplatesData,
+  MaterialTimelinePlan,
+  MaterialTimelinePlansData,
   ProjectCreateRequest,
   ProjectTemplatesData,
   ResolveStatus,
@@ -37,6 +39,7 @@ const selectedBins = ref<BinNode[]>([])
 const materialTemplates = ref<MaterialTemplatesData>({})
 const selectedMaterialTemplate = ref<string | null>(null)
 const selectedMaterialNodes = ref<MaterialTemplateNode[]>([])
+const materialTimelinePlans = ref<MaterialTimelinePlansData>({})
 const projectConfig = ref<ProjectTemplatesData>(hydrateProjectConfig(null, t))
 const resolveStatus = ref<ResolveStatus>({ connected: false, projectName: null, error: null })
 const timelineInfo = ref<ResolveTimelineInfo>({
@@ -112,6 +115,9 @@ const materialTemplatePersistence = createDebouncedPersistence(async () => {
   }
   await window.electronAPI.materialTemplates.save(snapshot)
 })
+const materialTimelinePlanPersistence = createDebouncedPersistence(async () => {
+  await window.electronAPI.materialTimelinePlans.save(cloneForIpc(materialTimelinePlans.value))
+})
 
 watch(selectedTemplate, (name) => {
   if (name && templates.value[name]) {
@@ -149,6 +155,10 @@ async function loadMaterialTemplates() {
   }
 }
 
+async function loadMaterialTimelinePlans() {
+  materialTimelinePlans.value = await window.electronAPI.materialTimelinePlans.load()
+}
+
 function clearApplyResultSoon() {
   if (applyResultTimerId) {
     window.clearTimeout(applyResultTimerId)
@@ -172,6 +182,13 @@ async function flushMaterialTemplates(save = false) {
     materialTemplatePersistence.markDirty()
   }
   await materialTemplatePersistence.flush()
+}
+
+async function flushMaterialTimelinePlans(save = false) {
+  if (save) {
+    materialTimelinePlanPersistence.markDirty()
+  }
+  await materialTimelinePlanPersistence.flush()
 }
 
 async function loadProjectConfig() {
@@ -393,9 +410,11 @@ async function onCreateMaterialTemplate(name: string) {
     materialTemplates.value[selectedMaterialTemplate.value] = cloneForIpc(selectedMaterialNodes.value)
   }
   materialTemplates.value[name] = []
+  materialTimelinePlans.value[name] = []
   selectedMaterialTemplate.value = name
   selectedMaterialNodes.value = []
   await flushMaterialTemplates(true)
+  await flushMaterialTimelinePlans(true)
 }
 
 async function onDeleteTemplate(name: string) {
@@ -413,9 +432,11 @@ async function onDeleteMaterialTemplate(name: string) {
     materialTemplates.value[selectedMaterialTemplate.value] = cloneForIpc(selectedMaterialNodes.value)
   }
   delete materialTemplates.value[name]
+  delete materialTimelinePlans.value[name]
   const keys = Object.keys(materialTemplates.value)
   selectedMaterialTemplate.value = keys.length > 0 ? keys[0] : null
   await flushMaterialTemplates(true)
+  await flushMaterialTimelinePlans(true)
 }
 
 async function onRenameTemplate(oldName: string, newName: string) {
@@ -440,8 +461,15 @@ async function onRenameMaterialTemplate(oldName: string, newName: string) {
   }
   materialTemplates.value[newName] = materialTemplates.value[oldName]
   delete materialTemplates.value[oldName]
+  materialTimelinePlans.value[newName] = (materialTimelinePlans.value[oldName] ?? []).map((plan) => ({
+    ...plan,
+    templateName: newName,
+    updatedAt: new Date().toISOString(),
+  }))
+  delete materialTimelinePlans.value[oldName]
   selectedMaterialTemplate.value = newName
   await flushMaterialTemplates(true)
+  await flushMaterialTimelinePlans(true)
 }
 
 async function onUpdateBins(bins: BinNode[]) {
@@ -475,9 +503,20 @@ async function onCreateMaterialFromPreset(name: string, bins: MaterialTemplateNo
     materialTemplates.value[selectedMaterialTemplate.value] = cloneForIpc(selectedMaterialNodes.value)
   }
   materialTemplates.value[name] = bins
+  materialTimelinePlans.value[name] = []
   selectedMaterialTemplate.value = name
   selectedMaterialNodes.value = cloneForIpc(bins)
   await flushMaterialTemplates(true)
+  await flushMaterialTimelinePlans(true)
+}
+
+function onUpdateMaterialTimelinePlans(plans: MaterialTimelinePlan[]) {
+  if (!selectedMaterialTemplate.value) {
+    return
+  }
+
+  materialTimelinePlans.value[selectedMaterialTemplate.value] = cloneForIpc(plans)
+  materialTimelinePlanPersistence.schedule()
 }
 
 async function onImportFolder(folders: { name: string; bins: BinNode[] }[]) {
@@ -507,6 +546,7 @@ async function onImportFolder(folders: { name: string; bins: BinNode[] }[]) {
 function onAppDataImported(snapshot: AppDataSnapshot) {
   templatePersistence.cancel()
   materialTemplatePersistence.cancel()
+  materialTimelinePlanPersistence.cancel()
 
   templates.value = cloneForIpc(snapshot.templates)
   const templateNames = Object.keys(snapshot.templates)
@@ -519,6 +559,7 @@ function onAppDataImported(snapshot: AppDataSnapshot) {
   selectedMaterialNodes.value = selectedMaterialTemplate.value
     ? cloneForIpc(snapshot.materialTemplates[selectedMaterialTemplate.value])
     : []
+  materialTimelinePlans.value = cloneForIpc(snapshot.materialTimelinePlans ?? {})
 
   projectConfig.value = hydrateProjectConfig(snapshot.projects, t)
 }
@@ -660,6 +701,7 @@ onMounted(() => {
 
   void loadTemplates()
   void loadMaterialTemplates()
+  void loadMaterialTimelinePlans()
   void loadProjectConfig()
   void checkResolveStatus()
   void refreshTimelineInfo()
@@ -679,6 +721,7 @@ onMounted(() => {
   blurHandler = () => {
     void flushTemplates()
     void flushMaterialTemplates()
+    void flushMaterialTimelinePlans()
   }
   window.addEventListener('blur', blurHandler)
   window.addEventListener('keydown', handleGlobalKeyDown)
@@ -689,11 +732,13 @@ onMounted(() => {
     if (document.hidden) {
       void flushTemplates()
       void flushMaterialTemplates()
+      void flushMaterialTimelinePlans()
     }
   }
   beforeUnloadHandler = () => {
     void flushTemplates()
     void flushMaterialTemplates()
+    void flushMaterialTimelinePlans()
   }
   document.addEventListener('visibilitychange', visibilityHandler)
   window.addEventListener('beforeunload', beforeUnloadHandler)
@@ -701,6 +746,7 @@ onMounted(() => {
   autoSaveIntervalId = window.setInterval(() => {
     void flushTemplates()
     void flushMaterialTemplates()
+    void flushMaterialTimelinePlans()
   }, 30000)
 })
 
@@ -755,6 +801,7 @@ onUnmounted(() => {
   }
   templatePersistence.cancel()
   materialTemplatePersistence.cancel()
+  materialTimelinePlanPersistence.cancel()
 
   if (blurHandler) {
     window.removeEventListener('blur', blurHandler)
@@ -895,10 +942,12 @@ onUnmounted(() => {
         ref="materialPlanningViewRef"
         :selected-template="selectedMaterialTemplate"
         :selected-nodes="selectedMaterialNodes"
+        :plans="materialTimelinePlans[selectedMaterialTemplate] ?? []"
         :resolve-connected="resolveStatus.connected && !!resolveStatus.projectName"
         :busy="isApplying"
         :timeline-info="timelineInfo"
         @update-nodes="onUpdateMaterialNodes"
+        @update-plans="onUpdateMaterialTimelinePlans"
         @create-material-bins="onCreateMaterialBins"
         @apply-markers="onApplyMaterialPlanMarkers"
         @refresh-timeline="refreshTimelineInfo"

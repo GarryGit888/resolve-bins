@@ -3,6 +3,7 @@ import {
   allocateSegmentFrames,
   createDefaultMaterialPlanSegments,
   extractMaterialSegments,
+  insertMaterialPlanSegment,
   normalizeSegmentRatios,
   reconcileMaterialPlanSegments,
   resizeAdjacentSegments,
@@ -66,5 +67,19 @@ describe('material planning helpers', () => {
     expect(allocated.map((item) => item.durationFrames)).toEqual([33, 33, 35])
     expect(allocated[0].startFrame).toBe(100)
     expect(allocated[2].startFrame).toBe(166)
+  })
+
+  it('inserts a manually dropped segment at the requested position while preserving 100%', () => {
+    const initial = createDefaultMaterialPlanSegments(extractMaterialSegments(nodes, 'root'))
+    const inserted = insertMaterialPlanSegment(initial, {
+      id: 'manual',
+      name: 'Manual',
+      color: 'Red',
+      ratio: 0,
+      sourcePath: ['Manual'],
+    }, 1)
+
+    expect(inserted.map((segment) => segment.id)).toEqual([initial[0].id, 'manual', initial[1].id])
+    expect(inserted.reduce((sum, segment) => sum + segment.ratio, 0)).toBeCloseTo(1, 8)
   })
 })
