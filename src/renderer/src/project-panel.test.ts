@@ -279,5 +279,33 @@ describe('project panel helpers', () => {
       ProjectType: 'Commercial',
       User: 'configured-user',
     })
+
+    expect(
+      mergeProjectFormValues(
+        { ProjectType: 'Commercial', Artist: 'draft-editor' },
+        [
+          ...selectParameters.slice(0, 1),
+          {
+            id: 'artist',
+            key: 'Artist',
+            label: 'Artist',
+            type: 'text',
+            defaultValue: 'configured-editor',
+            saveHistory: true,
+            folderBreak: false,
+            useInPath: true,
+            locked: true,
+            required: false,
+            prefix: '',
+            suffix: '',
+          },
+        ],
+        createDefaultProjectGeneralSettings(),
+        'browser-preview',
+      ),
+    ).toEqual({
+      ProjectType: 'Commercial',
+      Artist: 'draft-editor',
+    })
   })
 })
